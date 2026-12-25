@@ -22,7 +22,7 @@ import * as XLSX from "xlsx";
 
 import "./LowAttendanceStudents.css";
 
-const API = "http://localhost:5000/api";
+const API = "https://cstu-smart-attendance.onrender.com/api";
 
 function LowAttendanceStudents() {
   const navigate = useNavigate();

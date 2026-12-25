@@ -16,7 +16,7 @@ import {
 import StudentSidebar from "../components/StudentSidebar";
 import "./StudentAttendanceCorrection.css";
 
-const API = "http://localhost:5000/api";
+const API = "https://cstu-smart-attendance.onrender.com/api";
 
 function StudentAttendanceCorrection() {
   const token = localStorage.getItem("token");

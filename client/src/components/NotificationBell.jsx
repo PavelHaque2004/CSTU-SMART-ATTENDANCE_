@@ -14,7 +14,7 @@ import {
 
 import "./NotificationBell.css";
 
-const API = "http://localhost:5000/api";
+const API = "https://cstu-smart-attendance.onrender.com/api";
 
 function NotificationBell() {
   const navigate = useNavigate();

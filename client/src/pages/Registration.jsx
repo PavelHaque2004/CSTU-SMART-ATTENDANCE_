@@ -156,7 +156,7 @@ function Registration() {
       setLoading(true);
 
       const response = await axios.post(
-        `http://localhost:5000${endpoint}`,
+        `https://cstu-smart-attendance.onrender.com${endpoint}`,
         payload
       );
 

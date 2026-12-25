@@ -12,7 +12,7 @@ function MyCourses() {
     const fetchCourses = async () => {
       try {
         const response = await axios.get(
-          "http://localhost:5000/api/enrollments/my",
+          "https://cstu-smart-attendance.onrender.com/api/enrollments/my",
           {
             headers: {
               Authorization: `Bearer ${localStorage.getItem("token")}`

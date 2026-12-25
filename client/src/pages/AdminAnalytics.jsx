@@ -24,7 +24,7 @@ import {
 
 import "./AdminAnalytics.css";
 
-const API = "http://localhost:5000/api/analytics";
+const API = "https://cstu-smart-attendance.onrender.com/api/analytics";
 
 function AdminAnalytics() {
   const [stats, setStats] = useState({});

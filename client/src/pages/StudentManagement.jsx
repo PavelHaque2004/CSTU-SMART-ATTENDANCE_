@@ -13,7 +13,7 @@ import {
 
 import "./StudentManagement.css";
 
-const API_URL = "http://localhost:5000/api/students";
+const API_URL = "https://cstu-smart-attendance.onrender.com/api/students";
 
 const departments = ["ICT", "CSE", "EEE", "BBA", "English"];
 

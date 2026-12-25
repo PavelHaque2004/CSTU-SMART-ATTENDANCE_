@@ -17,7 +17,7 @@ import {
 
 import "./TeacherManagement.css";
 
-const API_URL = "http://localhost:5000/api/teachers";
+const API_URL = "https://cstu-smart-attendance.onrender.com/api/teachers";
 
 const initialForm = {
   teacherId: "",

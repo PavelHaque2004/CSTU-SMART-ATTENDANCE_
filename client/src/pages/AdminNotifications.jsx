@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
-const API = "http://localhost:5000/api";
+const API = "https://cstu-smart-attendance.onrender.com/api";
 
 const AdminNotifications = () => {
   const navigate = useNavigate();

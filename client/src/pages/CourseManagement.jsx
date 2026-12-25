@@ -13,7 +13,7 @@ import {
 
 import "./CourseManagement.css";
 
-const API = "http://localhost:5000/api";
+const API = "https://cstu-smart-attendance.onrender.com/api";
 
 const emptyForm = {
   courseCode: "",
