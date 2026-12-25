@@ -1,0 +1,359 @@
+/* =====================================
+   REGISTRATION PAGE
+===================================== */
+
+.registration-page {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 35px 15px;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  font-family: Arial, sans-serif;
+}
+
+.registration-card {
+  width: 100%;
+  max-width: 480px;
+  background: #ffffff;
+  padding: 35px;
+  border-radius: 18px;
+  box-shadow: 0 15px 45px rgba(0, 0, 0, 0.10);
+}
+
+/* =====================================
+   BACK TO LOGIN
+===================================== */
+
+.registration-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+  color: #475569;
+  font-size: 14px;
+  margin-bottom: 22px;
+  transition: 0.2s;
+}
+
+.registration-back:hover {
+  color: #123b70;
+}
+
+/* =====================================
+   OFFICIAL CSTU BRANDING
+===================================== */
+
+.registration-brand {
+  text-align: center;
+  margin-bottom: 25px;
+}
+
+.registration-logo-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.registration-logo {
+  width: 100px;
+  height: 100px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.registration-brand h1 {
+  margin: 0;
+  color: #123b70;
+  font-size: 25px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.registration-university {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+.registration-divider {
+  width: 65px;
+  height: 4px;
+  background: #16a34a;
+  border-radius: 10px;
+  margin: 17px auto;
+}
+
+.registration-brand h2 {
+  margin: 0;
+  font-size: 23px;
+  color: #1e293b;
+  font-weight: 700;
+  text-align: center;
+}
+
+.registration-subtitle {
+  text-align: center;
+  margin-top: 7px;
+  margin-bottom: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+/* =====================================
+   OLD ICON SUPPORT
+===================================== */
+
+.registration-icon {
+  width: 65px;
+  height: 65px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 15px;
+  background: #eef2ff;
+  color: #4f46e5;
+  border-radius: 18px;
+}
+
+/* =====================================
+   ROLE SELECTION
+===================================== */
+
+.registration-role-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.registration-role-tabs button {
+  flex: 1;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.registration-role-tabs button:hover {
+  border-color: #4f46e5;
+}
+
+.registration-role-tabs button.active {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: white;
+}
+
+/* =====================================
+   INPUT AND SELECT FIELDS
+===================================== */
+
+.registration-field {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 0 13px;
+  margin-bottom: 13px;
+  min-height: 48px;
+  color: #64748b;
+  transition: 0.2s;
+}
+
+.registration-field:focus-within {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.10);
+}
+
+.registration-field input,
+.registration-field select {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: #1e293b;
+  min-width: 0;
+  font-family: inherit;
+}
+
+.registration-field select {
+  height: 46px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 5px;
+}
+
+.registration-field select:invalid {
+  color: #94a3b8;
+}
+
+.registration-field select option {
+  color: #1e293b;
+  background: #ffffff;
+}
+
+/* =====================================
+   REGISTRATION GRID
+===================================== */
+
+.registration-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+
+.registration-grid input,
+.registration-grid select {
+  width: 100%;
+  min-width: 0;
+  padding: 14px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  outline: none;
+  font-size: 14px;
+  font-family: inherit;
+  background: #ffffff;
+}
+
+.registration-grid input:focus,
+.registration-grid select:focus {
+  border-color: #6366f1;
+}
+
+/* =====================================
+   SUBMIT BUTTON
+===================================== */
+
+.registration-submit {
+  width: 100%;
+  padding: 14px;
+  margin-top: 8px;
+  border: none;
+  border-radius: 9px;
+  background: #123b70;
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.registration-submit:hover {
+  background: #0f2f59;
+}
+
+.registration-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* =====================================
+   ERROR AND SUCCESS
+===================================== */
+
+.registration-error,
+.registration-success {
+  padding: 12px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.registration-error {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.registration-success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+/* =====================================
+   REGISTRATION NOTICE
+===================================== */
+
+.registration-notice {
+  margin-top: 18px;
+  padding: 13px;
+  background: #fffbeb;
+  color: #92400e;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* =====================================
+   FOOTER
+===================================== */
+
+.registration-footer {
+  text-align: center;
+  margin-top: 25px;
+  padding-top: 18px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.registration-footer p {
+  margin: 0 0 6px;
+  color: #123b70;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.registration-footer span {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* =====================================
+   RESPONSIVE DESIGN
+===================================== */
+
+@media (max-width: 480px) {
+
+  .registration-page {
+    padding: 20px 12px;
+    align-items: flex-start;
+  }
+
+  .registration-card {
+    padding: 25px 18px;
+  }
+
+  .registration-logo {
+    width: 82px;
+    height: 82px;
+  }
+
+  .registration-brand h1 {
+    font-size: 21px;
+  }
+
+  .registration-brand h2 {
+    font-size: 20px;
+  }
+
+  .registration-university {
+    font-size: 10px;
+  }
+
+  .registration-grid {
+    grid-template-columns: 1fr;
+  }
+
+}

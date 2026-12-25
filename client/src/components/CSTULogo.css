@@ -1,0 +1,7 @@
+.cstu-logo {
+  width: 55px;
+  height: 55px;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}

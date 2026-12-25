@@ -1,0 +1,281 @@
+
+/* =====================================
+   STUDENT QR SCANNER PAGE
+===================================== */
+
+.student-qr-page {
+  min-height: 100vh;
+  background: #f4f7fb;
+  padding: 35px 20px;
+  font-family: Arial, sans-serif;
+  color: #1e293b;
+}
+
+/* HEADER */
+
+.student-qr-header {
+  text-align: center;
+  margin-bottom: 30px;
+}
+
+.student-qr-icon {
+  width: 65px;
+  height: 65px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 15px;
+  color: white;
+  background: #2563eb;
+  border-radius: 18px;
+}
+
+.student-qr-header h1 {
+  font-size: 27px;
+  margin: 0 0 10px;
+  font-weight: 700;
+}
+
+.student-qr-header p {
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* SCANNER CARD */
+
+.student-scanner-card {
+  max-width: 550px;
+  margin: 0 auto;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 25px;
+  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.05);
+}
+
+.student-scanner-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 22px;
+  color: #2563eb;
+}
+
+.student-scanner-heading h2 {
+  color: #1e293b;
+  font-size: 19px;
+  margin: 0;
+}
+
+/* QR READER */
+
+.student-qr-reader {
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.student-qr-reader video {
+  width: 100% !important;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.student-qr-reader img {
+  max-width: 100%;
+}
+
+/* HIDE DEFAULT DASHBOARD BORDER */
+
+#student-qr-reader {
+  border: none !important;
+}
+
+#student-qr-reader__dashboard {
+  padding: 12px 0;
+}
+
+#student-qr-reader__dashboard button {
+  padding: 9px 15px;
+  margin: 5px;
+  border: none;
+  border-radius: 7px;
+  background: #2563eb;
+  color: white;
+  cursor: pointer;
+}
+
+/* CAMERA PLACEHOLDER */
+
+.student-camera-placeholder {
+  min-height: 250px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 15px;
+  background: #f8fafc;
+  border: 2px dashed #cbd5e1;
+  border-radius: 12px;
+  color: #94a3b8;
+}
+
+.student-camera-placeholder p {
+  font-size: 14px;
+}
+
+/* BUTTONS */
+
+.student-scanner-actions {
+  margin-top: 22px;
+}
+
+.student-scan-button,
+.student-stop-button {
+  width: 100%;
+  min-height: 50px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 700;
+  transition: 0.25s ease;
+}
+
+.student-scan-button {
+  color: white;
+  background: #2563eb;
+}
+
+.student-scan-button:hover {
+  background: #1d4ed8;
+  transform: translateY(-1px);
+}
+
+.student-scan-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.student-stop-button {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.student-stop-button:hover {
+  background: #fecaca;
+}
+
+/* LOADING */
+
+.student-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 20px;
+  color: #2563eb;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.student-spin {
+  animation: student-spin 1s linear infinite;
+}
+
+@keyframes student-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* SUCCESS / ERROR MESSAGE */
+
+.student-qr-message {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px;
+  border-radius: 10px;
+  margin-top: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.student-qr-message.success {
+  color: #15803d;
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+}
+
+.student-qr-message.error {
+  color: #b91c1c;
+  background: #fee2e2;
+  border: 1px solid #fecaca;
+}
+
+/* INSTRUCTIONS */
+
+.student-qr-instructions {
+  max-width: 550px;
+  margin: 25px auto 0;
+  padding: 23px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 15px;
+  box-shadow: 0 5px 20px rgba(15, 23, 42, 0.03);
+}
+
+.student-qr-instructions h3 {
+  margin-top: 0;
+  font-size: 17px;
+  color: #1e293b;
+}
+
+.student-qr-instructions ol {
+  padding-left: 22px;
+  color: #475569;
+  line-height: 2;
+  font-size: 14px;
+}
+
+.student-qr-instructions p {
+  padding: 12px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 600px) {
+  .student-qr-page {
+    padding: 20px 12px;
+  }
+
+  .student-scanner-card {
+    padding: 17px;
+  }
+
+  .student-qr-header h1 {
+    font-size: 22px;
+  }
+
+  .student-qr-instructions {
+    padding: 17px;
+  }
+
+  .student-qr-reader video {
+    max-width: 100%;
+  }
+}

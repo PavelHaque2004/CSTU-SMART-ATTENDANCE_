@@ -1,0 +1,206 @@
+.role-login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #101b3f, #3730a3);
+  padding: 20px;
+}
+
+.role-login-card {
+  background: white;
+  width: 100%;
+  max-width: 420px;
+  padding: 40px;
+  border-radius: 18px;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0,0,0,.2);
+}
+
+.role-login-icon {
+  width: 65px;
+  height: 65px;
+  background: #e0e7ff;
+  color: #4338ca;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  margin: 0 auto 20px;
+}
+
+.role-login-card h1 {
+  font-size: 23px;
+  color: #1e293b;
+  margin-bottom: 8px;
+}
+
+.role-login-card p {
+  color: #64748b;
+  margin-bottom: 25px;
+}
+
+.role-login-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #cbd5e1;
+  padding: 13px;
+  border-radius: 9px;
+  margin-bottom: 15px;
+  color: #64748b;
+}
+
+.role-login-input input {
+  border: none;
+  outline: none;
+  width: 100%;
+  font-size: 14px;
+}
+
+.role-login-card form button {
+  width: 100%;
+  padding: 14px;
+  border: none;
+  background: #4f46e5;
+  color: white;
+  border-radius: 9px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.role-login-card form button:disabled {
+  opacity: .6;
+}
+
+.role-login-error {
+  background: #fee2e2;
+  color: #b91c1c;
+  padding: 12px;
+  border-radius: 8px;
+  margin-bottom: 15px;
+}
+
+.role-login-footer {
+  margin-top: 25px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+/* =====================================
+   CSTU LOGIN OFFICIAL BRANDING
+===================================== */
+
+.role-login-brand {
+  text-align: center;
+  margin-bottom: 28px;
+}
+
+.role-login-logo-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.role-login-logo {
+  width: 105px;
+  height: 105px;
+  object-fit: contain;
+  display: block;
+}
+
+.role-login-brand h1 {
+  margin: 0;
+  font-size: 27px;
+  font-weight: 800;
+  color: #123b70;
+}
+
+.role-login-university {
+  margin-top: 9px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.role-login-divider {
+  width: 65px;
+  height: 4px;
+  background: #16a34a;
+  border-radius: 10px;
+  margin: 18px auto;
+}
+
+.role-login-subtitle {
+  color: #64748b;
+  font-size: 14px;
+}
+
+/* =====================================
+   LOGIN BUTTON
+===================================== */
+
+.role-login-card form button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+}
+
+/* =====================================
+   REGISTER SECTION
+===================================== */
+
+.role-login-register {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  font-size: 14px;
+}
+
+/* =====================================
+   FOOTER
+===================================== */
+
+.role-login-footer {
+  text-align: center;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.role-login-footer p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #123b70;
+}
+
+.role-login-footer span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* =====================================
+   MOBILE RESPONSIVE
+===================================== */
+
+@media (max-width: 480px) {
+
+  .role-login-logo {
+    width: 85px;
+    height: 85px;
+  }
+
+  .role-login-brand h1 {
+    font-size: 22px;
+  }
+
+  .role-login-university {
+    font-size: 11px;
+  }
+
+}

@@ -1,0 +1,212 @@
+.student-sidebar {
+  width: 260px;
+  min-width: 260px;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+  background: #111827;
+  color: #ffffff;
+  padding: 25px 18px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  box-shadow: 4px 0 15px rgba(0, 0, 0, 0.08);
+}
+
+/* BRAND */
+
+.student-sidebar-brand {
+  text-align: center;
+  padding-bottom: 25px;
+  border-bottom: 1px solid #374151;
+}
+
+.student-sidebar-brand h2 {
+  font-size: 29px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  margin: 0;
+  color: #60a5fa;
+}
+
+.student-sidebar-brand p {
+  font-size: 13px;
+  color: #9ca3af;
+  margin-top: 7px;
+}
+
+/* MENU */
+
+.student-sidebar-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 28px;
+}
+
+.student-menu-link {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 14px;
+  color: #cbd5e1;
+  text-decoration: none;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  transition: all 0.25s ease;
+}
+
+.student-menu-link svg {
+  min-width: 20px;
+}
+
+.student-menu-link:hover {
+  background: #1f2937;
+  color: #ffffff;
+  transform: translateX(4px);
+}
+
+.student-menu-link.active {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+}
+
+/* LOGOUT */
+
+.student-sidebar-logout {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 14px;
+  border: none;
+  border-radius: 9px;
+  background: #dc2626;
+  color: white;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition: 0.25s ease;
+}
+
+.student-sidebar-logout:hover {
+  background: #b91c1c;
+  transform: translateY(-2px);
+}
+
+/* SCROLLBAR */
+
+.student-sidebar::-webkit-scrollbar {
+  width: 5px;
+}
+
+.student-sidebar::-webkit-scrollbar-thumb {
+  background: #374151;
+  border-radius: 10px;
+}
+
+/* TABLET */
+
+@media (max-width: 900px) {
+  .student-sidebar {
+    width: 230px;
+    min-width: 230px;
+  }
+}
+
+/* MOBILE */
+
+@media (max-width: 768px) {
+  .student-sidebar {
+    width: 100%;
+    min-width: 100%;
+    height: auto;
+    min-height: auto;
+    position: relative;
+    padding: 16px;
+  }
+
+  .student-sidebar-brand {
+    padding-bottom: 15px;
+  }
+
+  .student-sidebar-menu {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 18px;
+  }
+
+  .student-menu-link {
+    justify-content: flex-start;
+    padding: 11px 9px;
+    font-size: 12px;
+  }
+
+  .student-menu-link:hover {
+    transform: none;
+  }
+
+  .student-sidebar-logout {
+    margin-top: 15px;
+    justify-content: center;
+  }
+}
+
+/* =====================================
+   OFFICIAL CSTU SIDEBAR BRANDING
+===================================== */
+
+.student-sidebar-brand {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 22px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.student-sidebar-logo {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.student-sidebar-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.student-sidebar-brand-text h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.student-sidebar-brand-text p {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  opacity: 0.8;
+}
+
+@media (max-width: 768px) {
+  .student-sidebar-brand {
+    gap: 9px;
+    padding: 16px 12px;
+  }
+
+  .student-sidebar-logo {
+    width: 42px;
+    height: 42px;
+  }
+
+  .student-sidebar-brand-text h2 {
+    font-size: 18px;
+  }
+}

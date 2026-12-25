@@ -1,0 +1,451 @@
+
+/* =====================================
+   NOTIFICATION WRAPPER
+===================================== */
+
+.notification-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  z-index: 1000;
+}
+
+/* =====================================
+   NOTIFICATION BELL BUTTON
+===================================== */
+
+.notification-bell-btn {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  border: none;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: 0.2s;
+  padding: 0;
+}
+
+.notification-bell-btn:hover {
+  background: #e2e8f0;
+  color: #2563eb;
+}
+
+.notification-bell-btn:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+/* =====================================
+   NOTIFICATION BADGE
+===================================== */
+
+.notification-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  border-radius: 20px;
+  background: #dc2626;
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid white;
+}
+
+/* =====================================
+   NOTIFICATION DROPDOWN
+===================================== */
+
+.notification-dropdown {
+  position: absolute;
+  top: 52px;
+  right: 0;
+  width: 360px;
+  max-height: 500px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.15);
+  z-index: 99999;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: notificationSlide 0.2s ease;
+}
+
+@keyframes notificationSlide {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* =====================================
+   NOTIFICATION HEADER
+===================================== */
+
+.notification-header {
+  padding: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #e2e8f0;
+  background: white;
+  flex-shrink: 0;
+}
+
+.notification-header h3 {
+  margin: 0;
+  font-size: 17px;
+  color: #0f172a;
+}
+
+.notification-header p {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Close Button */
+
+.notification-close-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: 0.2s;
+}
+
+.notification-close-btn:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+/* =====================================
+   MARK ALL AS READ
+===================================== */
+
+.notification-read-all {
+  width: 100%;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: #f8fafc;
+  color: #2563eb;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: 0.2s;
+  flex-shrink: 0;
+}
+
+.notification-read-all:hover {
+  background: #eff6ff;
+}
+
+/* =====================================
+   NOTIFICATION LIST
+===================================== */
+
+.notification-list {
+  max-height: 350px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: white;
+}
+
+/* Scrollbar */
+
+.notification-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.notification-list::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+.notification-list::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 10px;
+}
+
+.notification-list::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* =====================================
+   NOTIFICATION ITEM
+===================================== */
+
+.notification-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 13px;
+  border-bottom: 1px solid #f1f5f9;
+  transition: background 0.2s;
+}
+
+.notification-item.unread {
+  background: #eff6ff;
+}
+
+.notification-item.read {
+  background: white;
+}
+
+.notification-item:hover {
+  background: #f8fafc;
+}
+
+/* =====================================
+   NOTIFICATION CONTENT
+===================================== */
+
+.notification-content {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  color: inherit;
+}
+
+.notification-content:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.notification-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.notification-item-top strong {
+  font-size: 13px;
+  color: #1e293b;
+  overflow-wrap: anywhere;
+}
+
+.notification-item p {
+  margin: 7px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+
+.notification-item small {
+  display: block;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+/* =====================================
+   UNREAD INDICATOR
+===================================== */
+
+.notification-unread-dot {
+  width: 8px;
+  height: 8px;
+  min-width: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #2563eb;
+}
+
+/* =====================================
+   DELETE BUTTON
+===================================== */
+
+.notification-delete-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: 0.2s;
+}
+
+.notification-delete-btn:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.notification-delete-btn:focus-visible {
+  outline: 2px solid #fca5a5;
+  outline-offset: 2px;
+}
+
+/* =====================================
+   NOTIFICATION LINK
+===================================== */
+
+.notification-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+  color: #2563eb;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* =====================================
+   EMPTY / LOADING STATE
+===================================== */
+
+.notification-empty {
+  padding: 25px 15px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* =====================================
+   FOOTER
+===================================== */
+
+.notification-footer {
+  padding: 10px;
+  border-top: 1px solid #e2e8f0;
+  text-align: center;
+  background: white;
+  flex-shrink: 0;
+}
+
+.notification-footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #2563eb;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 12px;
+  transition: 0.2s;
+}
+
+.notification-footer button:hover {
+  background: #eff6ff;
+}
+
+.notification-footer button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* =====================================
+   REFRESH ANIMATION
+===================================== */
+
+.notification-spinning {
+  animation: notificationSpin 1s linear infinite;
+}
+
+@keyframes notificationSpin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =====================================
+   RESPONSIVE DESIGN
+===================================== */
+
+@media (max-width: 480px) {
+
+  .notification-dropdown {
+    position: fixed;
+    top: 70px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-height: 75vh;
+    max-height: 75dvh;
+    border-radius: 12px;
+  }
+
+  .notification-list {
+    max-height: calc(75vh - 150px);
+    max-height: calc(75dvh - 150px);
+  }
+
+  .notification-header {
+    padding: 14px;
+  }
+
+  .notification-item {
+    padding: 12px;
+  }
+
+  .notification-header h3 {
+    font-size: 16px;
+  }
+
+}
+
+@media (max-width: 350px) {
+
+  .notification-bell-btn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+  }
+
+  .notification-dropdown {
+    left: 5px;
+    right: 5px;
+  }
+
+}
