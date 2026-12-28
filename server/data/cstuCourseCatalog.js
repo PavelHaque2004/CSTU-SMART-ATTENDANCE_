@@ -1,4 +1,3 @@
-
 const cstuCourseCatalog = [
   // =========================
   // 1ST YEAR - 1ST SEMESTER
@@ -101,15 +100,32 @@ const cstuCourseCatalog = [
   { courseCode: "ICT 4000", courseName: "Project / Thesis", department: "ICT", year: 4, semester: 2, credit: 3, contactHours: 6, courseType: "Project" }
 ];
 
-// Convert numeric semester into schema-compatible format
+
+// ========================================
+// FORMAT COURSE CATALOG
+// ========================================
+
 const formattedCourseCatalog = cstuCourseCatalog.map((course) => ({
   ...course,
 
+  // Normalize course code
+  courseCode: course.courseCode.trim().toUpperCase(),
+
+  // Normalize original department
+  department: course.department.trim().toUpperCase(),
+
+  // Convert numeric semester into schema-compatible format
   semester:
-    course.semester === 1
+    Number(course.semester) === 1
       ? "1st Semester"
-      : "2nd Semester"
+      : "2nd Semester",
+
+  // All catalog courses are available to ICT students
+  targetDepartments: ["ICT"]
 }));
 
-export default formattedCourseCatalog;
+// ========================================
+// EXPORT COURSE CATALOG
+// ========================================
 
+export default formattedCourseCatalog;

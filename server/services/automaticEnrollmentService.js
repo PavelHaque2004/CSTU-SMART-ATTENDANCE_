@@ -43,6 +43,10 @@ const autoEnrollStudent = async (studentId) => {
       );
     }
 
+    const studentDepartment = String(
+      student.department
+    ).trim().toUpperCase();
+
     // ========================================
     // 4. EXTRACT SEMESTER NUMBER
     // ========================================
@@ -91,19 +95,23 @@ const autoEnrollStudent = async (studentId) => {
     }
 
     // ========================================
-    // 8. FIND MATCHING ACTIVE COURSES
+    // 8. FIND MATCHING COURSES
     // ========================================
 
-    const courses = await Course.find({
-      department: student.department,
+    const courseFilter = {
+      targetDepartments: studentDepartment,
       batch: student.batch,
       session: student.session,
       year: academicYear,
       semester: courseSemester,
       isActive: true
-    }).select(
-      "_id courseCode courseName department batch session year semester credit contactHours courseType"
-    );
+    };
+
+    const courses = await Course.find(courseFilter)
+      .select(
+        "_id courseCode courseName department targetDepartments batch session year semester credit contactHours courseType"
+      )
+      .lean();
 
     // ========================================
     // 9. CHECK COURSE AVAILABILITY
@@ -111,7 +119,7 @@ const autoEnrollStudent = async (studentId) => {
 
     if (!courses.length) {
       throw new Error(
-        `No active courses found for ${student.semester}. Please check the course catalog and academic information.`
+        `No active courses found for ${student.semester}. Check targetDepartments, batch, session and course catalog in MongoDB.`
       );
     }
 
@@ -120,14 +128,12 @@ const autoEnrollStudent = async (studentId) => {
     );
 
     // ========================================
-    // 10. CHECK EXISTING ENROLLMENTS
+    // 10. FIND EXISTING ENROLLMENTS
     // ========================================
 
     const existingEnrollments = await Enrollment.find({
       student: student._id,
-      course: {
-        $in: courseIds
-      }
+      course: { $in: courseIds }
     }).select("course isActive");
 
     const existingEnrollmentMap = new Map();
@@ -139,12 +145,30 @@ const autoEnrollStudent = async (studentId) => {
       );
     });
 
-    const alreadyActiveCount = existingEnrollments.filter(
-      (enrollment) => enrollment.isActive === true
-    ).length;
+    // ========================================
+    // 11. CALCULATE NEW / REACTIVATED COURSES
+    // ========================================
+
+    let newEnrollmentCount = 0;
+    let reactivatedCount = 0;
+    let alreadyActiveCount = 0;
+
+    courses.forEach((course) => {
+      const courseId = course._id.toString();
+
+      if (!existingEnrollmentMap.has(courseId)) {
+        newEnrollmentCount++;
+      } else if (
+        existingEnrollmentMap.get(courseId) === false
+      ) {
+        reactivatedCount++;
+      } else {
+        alreadyActiveCount++;
+      }
+    });
 
     // ========================================
-    // 11. CREATE OR REACTIVATE ENROLLMENTS
+    // 12. CREATE OR REACTIVATE ENROLLMENTS
     // ========================================
 
     const operations = courses.map((course) => ({
@@ -168,7 +192,7 @@ const autoEnrollStudent = async (studentId) => {
       }
     }));
 
-    const enrollmentResult = await Enrollment.bulkWrite(
+    await Enrollment.bulkWrite(
       operations,
       {
         ordered: true
@@ -176,26 +200,32 @@ const autoEnrollStudent = async (studentId) => {
     );
 
     // ========================================
-    // 12. CALCULATE ENROLLMENT COUNTS
+    // 13. FIND OLD CURRICULUM COURSES
     // ========================================
 
-    const enrolledCount =
-      courses.length - alreadyActiveCount;
+    // Only manage courses belonging to this student's
+    // department, batch and session.
+
+    const curriculumCourses = await Course.find({
+      targetDepartments: studentDepartment,
+      batch: student.batch,
+      session: student.session
+    }).distinct("_id");
 
     // ========================================
-    // 13. DEACTIVATE OLD ENROLLMENTS
+    // 14. DEACTIVATE OLD SEMESTER ENROLLMENTS
     // ========================================
 
-    // Only after all target enrollments succeed.
-    // Keep old enrollment documents and attendance history.
+    // Preserve old Enrollment documents and Attendance history.
+    // Do not deactivate courses outside this curriculum.
 
     const deactivationResult = await Enrollment.updateMany(
       {
         student: student._id,
-
         isActive: true,
 
         course: {
+          $in: curriculumCourses,
           $nin: courseIds
         }
       },
@@ -208,13 +238,15 @@ const autoEnrollStudent = async (studentId) => {
     );
 
     // ========================================
-    // 14. RETURN RESULT
+    // 15. RETURN RESULT
     // ========================================
 
     return {
       success: true,
 
       studentId: student._id,
+
+      department: studentDepartment,
 
       studentSemester: student.semester,
 
@@ -224,15 +256,19 @@ const autoEnrollStudent = async (studentId) => {
 
       matchedCourses: courses.length,
 
-      enrolledCount,
+      newEnrollmentCount,
+
+      reactivatedCount,
 
       alreadyActiveCount,
+
+      totalActiveCourses: courses.length,
 
       deactivatedCount:
         deactivationResult.modifiedCount || 0,
 
       message:
-        "Automatic enrollment completed successfully",
+        "Automatic course enrollment completed successfully",
 
       courses
     };
@@ -240,7 +276,7 @@ const autoEnrollStudent = async (studentId) => {
   } catch (error) {
     console.error(
       "Automatic Enrollment Error:",
-      error
+      error.message
     );
 
     throw error;

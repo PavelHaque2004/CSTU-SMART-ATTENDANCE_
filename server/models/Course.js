@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 // ========================================
@@ -9,7 +10,7 @@ const courseSchema = new mongoose.Schema(
     // COURSE CODE
     courseCode: {
       type: String,
-      required: true,
+      required: [true, "Course code is required"],
       uppercase: true,
       trim: true
     },
@@ -17,21 +18,38 @@ const courseSchema = new mongoose.Schema(
     // COURSE NAME
     courseName: {
       type: String,
-      required: true,
+      required: [true, "Course name is required"],
       trim: true
     },
 
-    // DEPARTMENT
+    // COURSE'S ORIGINAL DEPARTMENT
     department: {
       type: String,
-      required: true,
+      required: [true, "Course department is required"],
+      uppercase: true,
       trim: true
     },
 
-    // ACADEMIC YEAR: 1 TO 4
+    // DEPARTMENTS THAT MUST STUDY THIS COURSE
+    targetDepartments: {
+      type: [
+        {
+          type: String,
+          uppercase: true,
+          trim: true
+        }
+      ],
+      default: ["ICT"],
+      set: (departments = []) =>
+        departments.map((item) =>
+          String(item).trim().toUpperCase()
+        )
+    },
+
+    // ACADEMIC YEAR
     year: {
       type: Number,
-      required: true,
+      required: [true, "Academic year is required"],
       min: 1,
       max: 4
     },
@@ -39,14 +57,17 @@ const courseSchema = new mongoose.Schema(
     // COURSE SEMESTER
     semester: {
       type: String,
-      required: true,
-      enum: ["1st Semester", "2nd Semester"]
+      required: [true, "Course semester is required"],
+      enum: {
+        values: ["1st Semester", "2nd Semester"],
+        message: "Semester must be 1st Semester or 2nd Semester"
+      }
     },
 
     // CREDIT
     credit: {
       type: Number,
-      required: true,
+      required: [true, "Course credit is required"],
       min: 0.5,
       max: 10
     },
@@ -54,7 +75,8 @@ const courseSchema = new mongoose.Schema(
     // CONTACT HOURS
     contactHours: {
       type: Number,
-      default: 0
+      default: 0,
+      min: 0
     },
 
     // COURSE TYPE
@@ -67,20 +89,21 @@ const courseSchema = new mongoose.Schema(
         "Training",
         "Optional"
       ],
-      default: "Theory"
+      default: "Theory",
+      trim: true
     },
 
     // BATCH
     batch: {
       type: String,
-      required: true,
+      required: [true, "Batch is required"],
       trim: true
     },
 
     // SESSION
     session: {
       type: String,
-      required: true,
+      required: [true, "Session is required"],
       trim: true
     },
 
@@ -91,10 +114,11 @@ const courseSchema = new mongoose.Schema(
       default: null
     },
 
-    // DESCRIPTION
+    // COURSE DESCRIPTION
     description: {
       type: String,
-      default: ""
+      default: "",
+      trim: true
     },
 
     // COURSE STATUS
@@ -104,7 +128,8 @@ const courseSchema = new mongoose.Schema(
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    versionKey: false
   }
 );
 
@@ -137,7 +162,20 @@ courseSchema.index({
 });
 
 // ========================================
-// 3. TEACHER COURSE SEARCH
+// 3. TARGET DEPARTMENT SEARCH
+// ========================================
+
+courseSchema.index({
+  targetDepartments: 1,
+  batch: 1,
+  session: 1,
+  year: 1,
+  semester: 1,
+  isActive: 1
+});
+
+// ========================================
+// 4. TEACHER COURSE SEARCH
 // ========================================
 
 courseSchema.index({
@@ -146,24 +184,11 @@ courseSchema.index({
 });
 
 // ========================================
-// 4. RECENTLY CREATED COURSES
+// 5. RECENTLY CREATED COURSES
 // ========================================
 
 courseSchema.index({
   createdAt: -1
-});
-
-// ========================================
-// 5. AUTOMATIC ENROLLMENT SEARCH INDEX
-// ========================================
-
-courseSchema.index({
-  department: 1,
-  batch: 1,
-  session: 1,
-  year: 1,
-  semester: 1,
-  isActive: 1
 });
 
 // ========================================
