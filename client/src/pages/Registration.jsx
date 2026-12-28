@@ -41,6 +41,26 @@ const SEMESTER_OPTIONS = [
 ];
 
 // ========================================
+// SEMESTER TO YEAR MAPPING
+// ========================================
+
+const getAcademicYear = (semester) => {
+  const semesterNumber = Number(
+    String(semester).match(/^\d+/)?.[0]
+  );
+
+  if (
+    !Number.isInteger(semesterNumber) ||
+    semesterNumber < 1 ||
+    semesterNumber > 8
+  ) {
+    return null;
+  }
+
+  return Math.ceil(semesterNumber / 2);
+};
+
+// ========================================
 // INITIAL FORM
 // ========================================
 
@@ -78,10 +98,14 @@ function Registration() {
   // ========================================
 
   const handleChange = (e) => {
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value
-    });
+    const { name, value } = e.target;
+
+    setForm((prev) => ({
+      ...prev,
+      [name]: value
+    }));
+
+    setError("");
   };
 
   // ========================================
@@ -116,41 +140,87 @@ function Registration() {
       return;
     }
 
+    let payload;
+    let endpoint;
+
+    // ========================================
+    // STUDENT REGISTRATION
+    // ========================================
+
     if (role === "student") {
-      if (!form.session || !form.semester) {
-        setError(
-          "Please select your session and semester."
-        );
+      if (
+        !form.name.trim() ||
+        !form.studentId.trim() ||
+        !form.email.trim() ||
+        !form.phone.trim() ||
+        !form.department.trim() ||
+        !form.batch.trim() ||
+        !form.semester ||
+        !form.session
+      ) {
+        setError("Please complete all student information.");
         return;
       }
+
+      const academicYear = getAcademicYear(form.semester);
+
+      if (!academicYear) {
+        setError("Please select a valid semester.");
+        return;
+      }
+
+      endpoint = "/api/auth/register/student";
+
+      payload = {
+        name: form.name.trim(),
+        studentId: form.studentId.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        department: form.department.trim(),
+        batch: form.batch.trim(),
+
+        // Automatically calculated year
+        year: academicYear,
+
+        // Original 1st to 8th semester
+        semester: form.semester,
+
+        session: form.session,
+        password: form.password
+      };
     }
 
-    const endpoint =
-      role === "student"
-        ? "/api/auth/register/student"
-        : "/api/auth/register/teacher";
+    // ========================================
+    // TEACHER REGISTRATION
+    // ========================================
 
-    const payload =
-      role === "student"
-        ? {
-            name: form.name,
-            studentId: form.studentId,
-            email: form.email,
-            phone: form.phone,
-            department: form.department,
-            batch: form.batch,
-            semester: form.semester,
-            session: form.session,
-            password: form.password
-          }
-        : {
-            name: form.name,
-            teacherId: form.teacherId,
-            email: form.email,
-            department: form.department,
-            designation: form.designation,
-            password: form.password
-          };
+    else {
+      if (
+        !form.name.trim() ||
+        !form.teacherId.trim() ||
+        !form.email.trim() ||
+        !form.department.trim() ||
+        !form.designation.trim()
+      ) {
+        setError("Please complete all teacher information.");
+        return;
+      }
+
+      endpoint = "/api/auth/register/teacher";
+
+      payload = {
+        name: form.name.trim(),
+        teacherId: form.teacherId.trim(),
+        email: form.email.trim(),
+        department: form.department.trim(),
+        designation: form.designation.trim(),
+        password: form.password
+      };
+    }
+
+    // ========================================
+    // API REQUEST
+    // ========================================
 
     try {
       setLoading(true);
@@ -201,7 +271,7 @@ function Registration() {
           Back to Login
         </Link>
 
-        {/* OFFICIAL CSTU BRANDING */}
+        {/* CSTU BRANDING */}
 
         <div className="registration-brand">
 
@@ -231,9 +301,7 @@ function Registration() {
 
           <button
             type="button"
-            className={
-              role === "student" ? "active" : ""
-            }
+            className={role === "student" ? "active" : ""}
             onClick={() => handleRoleChange("student")}
           >
             Student
@@ -241,9 +309,7 @@ function Registration() {
 
           <button
             type="button"
-            className={
-              role === "teacher" ? "active" : ""
-            }
+            className={role === "teacher" ? "active" : ""}
             onClick={() => handleRoleChange("teacher")}
           >
             Teacher
@@ -285,6 +351,7 @@ function Registration() {
               placeholder="Full Name"
               value={form.name}
               onChange={handleChange}
+              maxLength={100}
               required
             />
 
@@ -304,6 +371,7 @@ function Registration() {
                 placeholder="Student ID"
                 value={form.studentId}
                 onChange={handleChange}
+                maxLength={50}
                 required
               />
 
@@ -321,6 +389,7 @@ function Registration() {
                 placeholder="Teacher ID"
                 value={form.teacherId}
                 onChange={handleChange}
+                maxLength={50}
                 required
               />
 
@@ -378,6 +447,7 @@ function Registration() {
               placeholder="Department (e.g. ICT)"
               value={form.department}
               onChange={handleChange}
+              maxLength={100}
               required
             />
 
@@ -401,6 +471,7 @@ function Registration() {
                   placeholder="Batch"
                   value={form.batch}
                   onChange={handleChange}
+                  maxLength={50}
                   required
                 />
 
@@ -437,6 +508,27 @@ function Registration() {
                 </select>
 
               </div>
+
+              {/* AUTOMATIC YEAR DISPLAY */}
+
+              {form.semester && (
+
+                <div className="registration-field">
+
+                  <BookOpen size={18} />
+
+                  <input
+                    type="text"
+                    value={`${getAcademicYear(form.semester)}${["th", "st", "nd", "rd"][
+                      getAcademicYear(form.semester)
+                    ] || "th"} Year`}
+                    readOnly
+                    aria-label="Automatically calculated academic year"
+                  />
+
+                </div>
+
+              )}
 
               {/* SESSION DROPDOWN */}
 
@@ -486,6 +578,7 @@ function Registration() {
                 placeholder="Designation (e.g. Lecturer)"
                 value={form.designation}
                 onChange={handleChange}
+                maxLength={100}
                 required
               />
 
@@ -506,6 +599,8 @@ function Registration() {
               value={form.password}
               onChange={handleChange}
               minLength={8}
+              maxLength={72}
+              autoComplete="new-password"
               required
             />
 
@@ -523,6 +618,9 @@ function Registration() {
               placeholder="Confirm Password"
               value={form.confirmPassword}
               onChange={handleChange}
+              minLength={8}
+              maxLength={72}
+              autoComplete="new-password"
               required
             />
 

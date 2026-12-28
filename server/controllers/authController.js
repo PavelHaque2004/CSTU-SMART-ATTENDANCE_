@@ -6,6 +6,7 @@ import Student from "../models/Student.js";
 import Teacher from "../models/Teacher.js";
 
 import generateToken from "../utils/generateToken.js";
+import autoEnrollStudent from "../services/automaticEnrollmentService.js";
 
 // =====================================================
 // CONSTANTS
@@ -16,11 +17,6 @@ const SALT_ROUNDS = 12;
 const VALID_ROLES = ["admin", "teacher", "student"];
 
 const VALID_STATUSES = ["pending", "approved", "rejected"];
-
-// =====================================================
-// ACADEMIC REGISTRATION OPTIONS
-// Must match Registration.jsx
-// =====================================================
 
 const VALID_SESSIONS = [
   "2020-2021",
@@ -47,37 +43,47 @@ const VALID_SEMESTERS = [
 // COMMON HELPERS
 // =====================================================
 
-const normalizeEmail = (email) => {
-  return String(email || "").trim().toLowerCase();
-};
+const normalizeEmail = (email) =>
+  String(email || "").trim().toLowerCase();
 
-const isValidEmail = (email) => {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-};
+const isValidEmail = (email) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
-const isValidObjectId = (id) => {
-  return mongoose.Types.ObjectId.isValid(id);
-};
+const isValidObjectId = (id) =>
+  mongoose.Types.ObjectId.isValid(id);
 
-const isValidPassword = (password) => {
-  return (
-    typeof password === "string" &&
-    password.length >= 6 &&
-    password.length <= 72 &&
-    Buffer.byteLength(password, "utf8") <= 72
+const isValidPassword = (password) =>
+  typeof password === "string" &&
+  password.length >= 6 &&
+  password.length <= 72 &&
+  Buffer.byteLength(password, "utf8") <= 72;
+
+const isValidText = (value, maxLength = 100) =>
+  typeof value === "string" &&
+  value.trim().length > 0 &&
+  value.trim().length <= maxLength;
+
+const hashPassword = async (password) =>
+  bcrypt.hash(password, SALT_ROUNDS);
+
+// =====================================================
+// ACADEMIC YEAR CALCULATION
+// =====================================================
+
+const getAcademicYear = (semester) => {
+  const semesterNumber = Number(
+    String(semester).match(/^\d+/)?.[0]
   );
-};
 
-const isValidText = (value, maxLength = 100) => {
-  return (
-    typeof value === "string" &&
-    value.trim().length > 0 &&
-    value.trim().length <= maxLength
-  );
-};
+  if (
+    !Number.isInteger(semesterNumber) ||
+    semesterNumber < 1 ||
+    semesterNumber > 8
+  ) {
+    return null;
+  }
 
-const hashPassword = async (password) => {
-  return bcrypt.hash(password, SALT_ROUNDS);
+  return Math.ceil(semesterNumber / 2);
 };
 
 // =====================================================
@@ -99,10 +105,6 @@ export const registerStudent = async (req, res) => {
       session,
       password
     } = req.body;
-
-    // ========================================
-    // REQUIRED FIELD VALIDATION
-    // ========================================
 
     const requiredFields = {
       name,
@@ -140,10 +142,6 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // ========================================
-    // BASIC INFORMATION VALIDATION
-    // ========================================
-
     if (!isValidText(name, 100)) {
       return res.status(400).json({
         success: false,
@@ -165,10 +163,6 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // ========================================
-    // ACADEMIC INFORMATION VALIDATION
-    // ========================================
-
     if (
       !isValidText(department, 100) ||
       !isValidText(batch, 50)
@@ -179,16 +173,12 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // Semester validation
-
     if (!VALID_SEMESTERS.includes(semester.trim())) {
       return res.status(400).json({
         success: false,
         message: "Please select a valid semester."
       });
     }
-
-    // Session validation
 
     if (!VALID_SESSIONS.includes(session.trim())) {
       return res.status(400).json({
@@ -197,9 +187,15 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // ========================================
-    // EMAIL VALIDATION
-    // ========================================
+    // Backend calculates Year. Client-supplied Year is not trusted.
+    const academicYear = getAcademicYear(semester);
+
+    if (!academicYear) {
+      return res.status(400).json({
+        success: false,
+        message: "Unable to calculate academic year"
+      });
+    }
 
     const normalizedEmail = normalizeEmail(email);
 
@@ -210,10 +206,6 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // ========================================
-    // PASSWORD VALIDATION
-    // ========================================
-
     if (!isValidPassword(password)) {
       return res.status(400).json({
         success: false,
@@ -221,9 +213,7 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // ========================================
-    // CHECK EXISTING USER
-    // ========================================
+    const normalizedStudentId = studentId.trim();
 
     const existingUser = await User.findOne({
       email: normalizedEmail
@@ -236,12 +226,6 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // ========================================
-    // CHECK EXISTING STUDENT
-    // ========================================
-
-    const normalizedStudentId = studentId.trim();
-
     const existingStudent = await Student.findOne({
       studentId: normalizedStudentId
     }).select("_id");
@@ -253,15 +237,7 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // ========================================
-    // HASH PASSWORD
-    // ========================================
-
     const hashedPassword = await hashPassword(password);
-
-    // ========================================
-    // CREATE USER
-    // ========================================
 
     const user = await User.create({
       name: name.trim(),
@@ -274,10 +250,6 @@ export const registerStudent = async (req, res) => {
 
     createdUserId = user._id;
 
-    // ========================================
-    // CREATE STUDENT PROFILE
-    // ========================================
-
     await Student.create({
       user: user._id,
       studentId: normalizedStudentId,
@@ -286,29 +258,24 @@ export const registerStudent = async (req, res) => {
       phone: phone.trim(),
       department: department.trim(),
       batch: batch.trim(),
+      year: academicYear,
       semester: semester.trim(),
       session: session.trim(),
       isActive: false
     });
 
-    // ========================================
-    // SUCCESS RESPONSE
-    // ========================================
-
     return res.status(201).json({
       success: true,
-      message: "Student registration successful. Wait for Admin approval."
+      message: "Student registration successful. Wait for Admin approval.",
+      academicYear
     });
 
   } catch (error) {
     console.error("Student Registration Error:", error);
 
-    // ========================================
-    // ROLLBACK USER IF PROFILE CREATION FAILS
-    // ========================================
-
     if (createdUserId) {
       try {
+        await Student.deleteOne({ user: createdUserId });
         await User.findByIdAndDelete(createdUserId);
       } catch (rollbackError) {
         console.error("Student Rollback Error:", rollbackError);
@@ -353,10 +320,6 @@ export const registerTeacher = async (req, res) => {
       password
     } = req.body;
 
-    // ========================================
-    // REQUIRED FIELD VALIDATION
-    // ========================================
-
     const requiredFields = {
       name,
       teacherId,
@@ -390,10 +353,6 @@ export const registerTeacher = async (req, res) => {
       });
     }
 
-    // ========================================
-    // TEACHER INFORMATION VALIDATION
-    // ========================================
-
     if (
       !isValidText(name, 100) ||
       !isValidText(teacherId, 50) ||
@@ -406,10 +365,6 @@ export const registerTeacher = async (req, res) => {
       });
     }
 
-    // ========================================
-    // EMAIL VALIDATION
-    // ========================================
-
     const normalizedEmail = normalizeEmail(email);
 
     if (!isValidEmail(normalizedEmail)) {
@@ -419,20 +374,12 @@ export const registerTeacher = async (req, res) => {
       });
     }
 
-    // ========================================
-    // PASSWORD VALIDATION
-    // ========================================
-
     if (!isValidPassword(password)) {
       return res.status(400).json({
         success: false,
         message: "Password must contain 6-72 characters"
       });
     }
-
-    // ========================================
-    // CHECK EXISTING USER
-    // ========================================
 
     const existingUser = await User.findOne({
       email: normalizedEmail
@@ -444,10 +391,6 @@ export const registerTeacher = async (req, res) => {
         message: "Email already registered"
       });
     }
-
-    // ========================================
-    // CHECK EXISTING TEACHER
-    // ========================================
 
     const normalizedTeacherId = teacherId.trim();
 
@@ -462,15 +405,7 @@ export const registerTeacher = async (req, res) => {
       });
     }
 
-    // ========================================
-    // HASH PASSWORD
-    // ========================================
-
     const hashedPassword = await hashPassword(password);
-
-    // ========================================
-    // CREATE USER
-    // ========================================
 
     const user = await User.create({
       name: name.trim(),
@@ -483,10 +418,6 @@ export const registerTeacher = async (req, res) => {
 
     createdUserId = user._id;
 
-    // ========================================
-    // CREATE TEACHER PROFILE
-    // ========================================
-
     await Teacher.create({
       user: user._id,
       teacherId: normalizedTeacherId,
@@ -497,10 +428,6 @@ export const registerTeacher = async (req, res) => {
       isActive: false
     });
 
-    // ========================================
-    // SUCCESS RESPONSE
-    // ========================================
-
     return res.status(201).json({
       success: true,
       message: "Teacher registration successful. Wait for Admin approval."
@@ -509,12 +436,9 @@ export const registerTeacher = async (req, res) => {
   } catch (error) {
     console.error("Teacher Registration Error:", error);
 
-    // ========================================
-    // ROLLBACK USER IF PROFILE CREATION FAILS
-    // ========================================
-
     if (createdUserId) {
       try {
+        await Teacher.deleteOne({ user: createdUserId });
         await User.findByIdAndDelete(createdUserId);
       } catch (rollbackError) {
         console.error("Teacher Rollback Error:", rollbackError);
@@ -543,7 +467,7 @@ export const registerTeacher = async (req, res) => {
 };
 
 // =====================================================
-// USER LOGIN - ADMIN / TEACHER / STUDENT
+// USER LOGIN
 // =====================================================
 
 export const loginUser = async (req, res) => {
@@ -589,16 +513,12 @@ export const loginUser = async (req, res) => {
       });
     }
 
-    // Password must be stored as a bcrypt hash.
-
     const isBcryptHash =
       typeof user.password === "string" &&
       /^\$2[aby]\$\d{2}\$/.test(user.password);
 
     if (!isBcryptHash) {
-      console.error(
-        "Login blocked: Account password is not stored as a bcrypt hash."
-      );
+      console.error("Account password is not a bcrypt hash.");
 
       return res.status(401).json({
         success: false,
@@ -698,7 +618,7 @@ export const getMe = async (req, res) => {
 };
 
 // =====================================================
-// GET PENDING REGISTRATIONS - ADMIN
+// GET PENDING REGISTRATIONS
 // =====================================================
 
 export const getPendingRegistrations = async (req, res) => {
@@ -768,7 +688,7 @@ export const getPendingRegistrations = async (req, res) => {
 };
 
 // =====================================================
-// APPROVE REGISTRATION - ADMIN
+// APPROVE REGISTRATION + AUTOMATIC ENROLLMENT
 // =====================================================
 
 export const approveRegistration = async (req, res) => {
@@ -805,6 +725,12 @@ export const approveRegistration = async (req, res) => {
       });
     }
 
+    let enrollmentResult = null;
+
+    // -----------------------------------------
+    // STUDENT APPROVAL
+    // -----------------------------------------
+
     if (user.role === "student") {
       const profile = await Student.findOne({
         user: user._id
@@ -817,9 +743,38 @@ export const approveRegistration = async (req, res) => {
         });
       }
 
+      const calculatedYear = getAcademicYear(profile.semester);
+
+      if (!calculatedYear) {
+        return res.status(400).json({
+          success: false,
+          message: "Student semester is invalid"
+        });
+      }
+
+      // Keep stored Year consistent with Semester.
+      if (
+        profile.year &&
+        Number(profile.year) !== calculatedYear
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Student Year does not match Semester"
+        });
+      }
+
+      profile.year = calculatedYear;
+
+      // Create/reactivate course enrollments before approval.
+      enrollmentResult = await autoEnrollStudent(profile._id);
+
       profile.isActive = true;
       await profile.save();
     }
+
+    // -----------------------------------------
+    // TEACHER APPROVAL
+    // -----------------------------------------
 
     if (user.role === "teacher") {
       const profile = await Teacher.findOne({
@@ -837,6 +792,10 @@ export const approveRegistration = async (req, res) => {
       await profile.save();
     }
 
+    // -----------------------------------------
+    // APPROVE USER
+    // -----------------------------------------
+
     user.verificationStatus = "approved";
     user.isActive = true;
 
@@ -844,7 +803,21 @@ export const approveRegistration = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `${user.role} registration approved successfully`
+
+      message:
+        user.role === "student"
+          ? "Student approved and automatic enrollment completed"
+          : "Teacher registration approved successfully",
+
+      enrollment: enrollmentResult
+        ? {
+            academicYear: enrollmentResult.academicYear,
+            semester: enrollmentResult.courseSemester,
+            matchedCourses: enrollmentResult.matchedCourses,
+            enrolledCount: enrollmentResult.enrolledCount,
+            message: enrollmentResult.message
+          }
+        : null
     });
 
   } catch (error) {
@@ -852,13 +825,13 @@ export const approveRegistration = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Unable to approve registration"
+      message: error.message || "Unable to approve registration"
     });
   }
 };
 
 // =====================================================
-// REJECT REGISTRATION - ADMIN
+// REJECT REGISTRATION
 // =====================================================
 
 export const rejectRegistration = async (req, res) => {
@@ -930,7 +903,7 @@ export const rejectRegistration = async (req, res) => {
 };
 
 // =====================================================
-// GET REGISTRATION HISTORY - ADMIN
+// GET REGISTRATION HISTORY
 // =====================================================
 
 export const getRegistrationHistory = async (req, res) => {

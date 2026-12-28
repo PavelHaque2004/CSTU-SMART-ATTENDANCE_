@@ -26,6 +26,29 @@ const getPagination = (query) => {
   };
 };
 
+const getAcademicInfo = (semester) => {
+  const semesterNumber = Number(
+    String(semester).match(/^\d+/)?.[0]
+  );
+
+  if (
+    !Number.isInteger(semesterNumber) ||
+    semesterNumber < 1 ||
+    semesterNumber > 8
+  ) {
+    return null;
+  }
+
+  return {
+    semesterNumber,
+    year: Math.ceil(semesterNumber / 2),
+    courseSemester:
+      semesterNumber % 2 === 0
+        ? "2nd Semester"
+        : "1st Semester"
+  };
+};
+
 const handleDuplicateError = (error, res) => {
   if (error.code === 11000) {
     return res.status(409).json({
@@ -37,16 +60,15 @@ const handleDuplicateError = (error, res) => {
   return null;
 };
 
-
 // ========================================
 // 1. ENROLL ONE STUDENT
+// ADMIN ONLY
 // ========================================
 
 export const enrollStudent = async (req, res) => {
   try {
     const { studentId, courseId } = req.body;
 
-    // Validate required fields
     if (!studentId || !courseId) {
       return res.status(400).json({
         success: false,
@@ -64,21 +86,16 @@ export const enrollStudent = async (req, res) => {
       });
     }
 
-    // Find active student and course in parallel
     const [student, course] = await Promise.all([
       Student.findOne({
         _id: studentId,
         isActive: true
-      })
-        .select("_id studentId fullName")
-        .lean(),
+      }).lean(),
 
       Course.findOne({
         _id: courseId,
         isActive: true
-      })
-        .select("_id courseCode courseName")
-        .lean()
+      }).lean()
     ]);
 
     if (!student) {
@@ -92,6 +109,36 @@ export const enrollStudent = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Active course not found."
+      });
+    }
+
+    const academicInfo = getAcademicInfo(student.semester);
+
+    if (!academicInfo) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid student semester."
+      });
+    }
+
+    if (Number(student.year) !== academicInfo.year) {
+      return res.status(400).json({
+        success: false,
+        message: "Student academic year does not match semester."
+      });
+    }
+
+    // Verify course belongs to student's current academic semester
+    if (
+      course.department !== student.department ||
+      course.batch !== student.batch ||
+      course.session !== student.session ||
+      Number(course.year) !== academicInfo.year ||
+      course.semester !== academicInfo.courseSemester
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "This course does not belong to the student's current semester."
       });
     }
 
@@ -109,9 +156,8 @@ export const enrollStudent = async (req, res) => {
         });
       }
 
-      // Reactivate previous enrollment
+      // Reactivate without changing original enrollment date
       existing.isActive = true;
-      existing.enrollmentDate = new Date();
 
       await existing.save();
 
@@ -125,8 +171,7 @@ export const enrollStudent = async (req, res) => {
     const enrollment = await Enrollment.create({
       student: studentId,
       course: courseId,
-      isActive: true,
-      enrollmentDate: new Date()
+      isActive: true
     });
 
     return res.status(201).json({
@@ -149,16 +194,15 @@ export const enrollStudent = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 2. BULK ENROLL STUDENTS
+// ADMIN ONLY
 // ========================================
 
 export const bulkEnrollStudents = async (req, res) => {
   try {
     const { studentIds, courseId } = req.body;
 
-    // Validate course ID
     if (!courseId || !isValidObjectId(courseId)) {
       return res.status(400).json({
         success: false,
@@ -166,7 +210,6 @@ export const bulkEnrollStudents = async (req, res) => {
       });
     }
 
-    // Validate student IDs
     if (!Array.isArray(studentIds) || studentIds.length === 0) {
       return res.status(400).json({
         success: false,
@@ -174,15 +217,13 @@ export const bulkEnrollStudents = async (req, res) => {
       });
     }
 
-    // Prevent oversized bulk requests
     if (studentIds.length > 1000) {
       return res.status(400).json({
         success: false,
-        message: "Maximum 1000 students can be enrolled per request."
+        message: "Maximum 1000 students per request."
       });
     }
 
-    // Validate all IDs
     const invalidIds = studentIds.filter(
       id => !isValidObjectId(id)
     );
@@ -190,23 +231,18 @@ export const bulkEnrollStudents = async (req, res) => {
     if (invalidIds.length > 0) {
       return res.status(400).json({
         success: false,
-        message: "One or more student IDs are invalid.",
-        invalidCount: invalidIds.length
+        message: "One or more student IDs are invalid."
       });
     }
 
-    // Remove duplicate IDs
     const uniqueStudentIds = [
       ...new Set(studentIds.map(id => id.toString()))
     ];
 
-    // Check active course
     const course = await Course.findOne({
       _id: courseId,
       isActive: true
-    })
-      .select("_id")
-      .lean();
+    }).lean();
 
     if (!course) {
       return res.status(404).json({
@@ -215,70 +251,72 @@ export const bulkEnrollStudents = async (req, res) => {
       });
     }
 
-    // Find active students
-    const validStudents = await Student.find({
+    const students = await Student.find({
       _id: {
         $in: uniqueStudentIds
       },
-      isActive: true
-    })
-      .select("_id")
-      .lean();
+      isActive: true,
+      department: course.department,
+      batch: course.batch,
+      session: course.session,
+      year: course.year,
+      semester:
+        course.semester === "1st Semester"
+          ? { $in: ["1st Semester", "3rd Semester", "5th Semester", "7th Semester"] }
+          : { $in: ["2nd Semester", "4th Semester", "6th Semester", "8th Semester"] }
+    }).select("_id semester year").lean();
+
+    const validStudents = students.filter((student) => {
+      const academicInfo = getAcademicInfo(student.semester);
+
+      return (
+        academicInfo &&
+        academicInfo.year === Number(course.year) &&
+        academicInfo.courseSemester === course.semester &&
+        Number(student.year) === academicInfo.year
+      );
+    });
 
     const validIds = validStudents.map(
       student => student._id
     );
 
-    const now = new Date();
-
-    // Bulk upsert operations
-    const operations = validIds.map(student => ({
+    const operations = validIds.map(studentId => ({
       updateOne: {
         filter: {
-          student: student._id,
+          student: studentId,
           course: courseId
         },
-
         update: {
           $set: {
-            isActive: true,
-            enrollmentDate: now
+            isActive: true
+          },
+          $setOnInsert: {
+            enrollmentDate: new Date()
           }
         },
-
         upsert: true
       }
     }));
 
-    let bulkResult = null;
+    let result = null;
 
     if (operations.length > 0) {
-      bulkResult = await Enrollment.bulkWrite(
+      result = await Enrollment.bulkWrite(
         operations,
-        {
-          ordered: false
-        }
+        { ordered: false }
       );
     }
-
-    const invalidStudents =
-      uniqueStudentIds.length - validIds.length;
 
     return res.status(200).json({
       success: true,
       message: "Bulk enrollment completed successfully.",
-
       requested: studentIds.length,
-
       uniqueRequested: uniqueStudentIds.length,
-
-      enrolledOrActivated: validIds.length,
-
-      invalidStudents,
-
-      inserted: bulkResult?.upsertedCount || 0,
-
-      modified: bulkResult?.modifiedCount || 0
+      eligibleStudents: validIds.length,
+      skippedStudents: uniqueStudentIds.length - validIds.length,
+      inserted: result?.upsertedCount || 0,
+      modified: result?.modifiedCount || 0
     });
 
   } catch (error) {
@@ -295,10 +333,9 @@ export const bulkEnrollStudents = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 3. GET STUDENTS OF A COURSE
-// PAGINATION
+// ADMIN / TEACHER
 // ========================================
 
 export const getCourseStudents = async (req, res) => {
@@ -317,9 +354,7 @@ export const getCourseStudents = async (req, res) => {
     const course = await Course.findOne({
       _id: courseId,
       isActive: true
-    })
-      .select("_id")
-      .lean();
+    }).lean();
 
     if (!course) {
       return res.status(404).json({
@@ -328,17 +363,17 @@ export const getCourseStudents = async (req, res) => {
       });
     }
 
-    const enrollmentFilter = {
+    const filter = {
       course: courseId,
       isActive: true
     };
 
     const [enrollments, total] = await Promise.all([
-      Enrollment.find(enrollmentFilter)
+      Enrollment.find(filter)
         .select("student course enrollmentDate createdAt")
         .populate({
           path: "student",
-          select: "studentId fullName email department batch semester session isActive",
+          select: "studentId fullName email department batch year semester session isActive",
           match: {
             isActive: true
           }
@@ -351,28 +386,21 @@ export const getCourseStudents = async (req, res) => {
         .limit(limit)
         .lean(),
 
-      Enrollment.countDocuments(enrollmentFilter)
+      Enrollment.countDocuments(filter)
     ]);
 
-    // Remove inactive or missing student profiles
     const students = enrollments
       .filter(item => item.student)
       .map(item => item.student);
 
     return res.status(200).json({
       success: true,
-
-      total,
-
+      total: students.length,
       page,
       limit,
-
       totalPages: Math.ceil(total / limit),
-
       hasNextPage: page * limit < total,
-
       hasPrevPage: page > 1,
-
       students
     });
 
@@ -386,10 +414,9 @@ export const getCourseStudents = async (req, res) => {
   }
 };
 
-
 // ========================================
-// 4. GET ALL ENROLLMENTS
-// PAGINATION
+// 4. GET ALL ACTIVE ENROLLMENTS
+// ADMIN ONLY
 // ========================================
 
 export const getEnrollments = async (req, res) => {
@@ -405,14 +432,14 @@ export const getEnrollments = async (req, res) => {
         .select("student course enrollmentDate createdAt")
         .populate({
           path: "student",
-          select: "studentId fullName email department batch semester",
+          select: "studentId fullName email department batch year semester session",
           match: {
             isActive: true
           }
         })
         .populate({
           path: "course",
-          select: "courseCode courseName department semester isActive",
+          select: "courseCode courseName department year semester batch session credit isActive",
           match: {
             isActive: true
           }
@@ -434,18 +461,12 @@ export const getEnrollments = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-
       total,
-
       page,
       limit,
-
       totalPages: Math.ceil(total / limit),
-
       hasNextPage: page * limit < total,
-
       hasPrevPage: page > 1,
-
       enrollments: validEnrollments
     });
 
@@ -459,9 +480,8 @@ export const getEnrollments = async (req, res) => {
   }
 };
 
-
 // ========================================
-// 5. REMOVE STUDENT FROM COURSE
+// 5. REMOVE ENROLLMENT
 // SOFT DELETE
 // ========================================
 
@@ -511,9 +531,9 @@ export const removeEnrollment = async (req, res) => {
   }
 };
 
-
 // ========================================
-// 6. STUDENT'S OWN COURSES
+// 6. STUDENT'S OWN CURRENT COURSES
+// STUDENT ONLY
 // ========================================
 
 export const getMyEnrolledCourses = async (req, res) => {
@@ -522,13 +542,31 @@ export const getMyEnrolledCourses = async (req, res) => {
       user: req.user._id,
       isActive: true
     })
-      .select("_id studentId fullName")
+      .select(
+        "_id studentId fullName department batch year semester session"
+      )
       .lean();
 
     if (!student) {
       return res.status(404).json({
         success: false,
         message: "Active student profile not found."
+      });
+    }
+
+    const academicInfo = getAcademicInfo(student.semester);
+
+    if (!academicInfo) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid student semester."
+      });
+    }
+
+    if (Number(student.year) !== academicInfo.year) {
+      return res.status(400).json({
+        success: false,
+        message: "Student year does not match semester."
       });
     }
 
@@ -540,9 +578,15 @@ export const getMyEnrolledCourses = async (req, res) => {
       .populate({
         path: "course",
         match: {
+          department: student.department,
+          batch: student.batch,
+          session: student.session,
+          year: academicInfo.year,
+          semester: academicInfo.courseSemester,
           isActive: true
         },
-        select: "courseCode courseName department semester batch session credit teacher",
+        select:
+          "courseCode courseName department year semester batch session credit contactHours courseType teacher",
         populate: {
           path: "teacher",
           select: "teacherId fullName designation"
@@ -555,10 +599,24 @@ export const getMyEnrolledCourses = async (req, res) => {
 
     const courses = enrollments
       .filter(item => item.course)
-      .map(item => item.course);
+      .map(item => ({
+        ...item.course,
+        enrollmentDate: item.enrollmentDate
+      }));
 
     return res.status(200).json({
       success: true,
+
+      student: {
+        studentId: student.studentId,
+        fullName: student.fullName,
+        department: student.department,
+        batch: student.batch,
+        year: academicInfo.year,
+        semester: student.semester,
+        session: student.session
+      },
+
       total: courses.length,
       courses
     });

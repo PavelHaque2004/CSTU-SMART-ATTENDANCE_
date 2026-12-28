@@ -1,109 +1,90 @@
 import mongoose from "mongoose";
 
+// ========================================
+// STUDENT SCHEMA
+// ========================================
+
 const studentSchema = new mongoose.Schema(
   {
-    // =====================================
     // USER REFERENCE
-    // =====================================
-
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "User reference is required"],
+      required: true,
       unique: true
     },
 
-    // =====================================
-    // STUDENT ID
-    // =====================================
-
+    // STUDENT INFORMATION
     studentId: {
       type: String,
-      required: [true, "Student ID is required"],
+      required: true,
       unique: true,
-      trim: true,
-      maxlength: 50
+      trim: true
     },
-
-    // =====================================
-    // FULL NAME
-    // =====================================
 
     fullName: {
       type: String,
-      required: [true, "Student name is required"],
-      trim: true,
-      maxlength: 100
+      required: true,
+      trim: true
     },
-
-    // =====================================
-    // EMAIL
-    // =====================================
 
     email: {
       type: String,
-      required: [true, "Email is required"],
+      required: true,
       unique: true,
       lowercase: true,
-      trim: true,
-      maxlength: 254
+      trim: true
     },
-
-    // =====================================
-    // PHONE
-    // =====================================
 
     phone: {
       type: String,
-      required: [true, "Phone number is required"],
-      trim: true,
-      maxlength: 20
-    },
-
-    // =====================================
-    // DEPARTMENT
-    // =====================================
-
-    department: {
-      type: String,
-      required: [true, "Department is required"],
+      required: true,
       trim: true
     },
 
-    // =====================================
-    // BATCH
-    // =====================================
+    // ACADEMIC INFORMATION
+    department: {
+      type: String,
+      required: true,
+      trim: true
+    },
 
     batch: {
       type: String,
-      required: [true, "Batch is required"],
+      required: true,
       trim: true
     },
 
-    // =====================================
-    // SEMESTER
-    // =====================================
+    year: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: 4
+    },
 
     semester: {
       type: String,
-      required: [true, "Semester is required"],
+      required: true,
+      enum: [
+        "1st Semester",
+        "2nd Semester",
+        "3rd Semester",
+        "4th Semester",
+        "5th Semester",
+        "6th Semester",
+        "7th Semester",
+        "8th Semester"
+      ],
       trim: true
     },
-
-    // =====================================
-    // ACADEMIC SESSION
-    // =====================================
 
     session: {
       type: String,
-      required: [true, "Academic session is required"],
+      required: true,
       trim: true
     },
 
-    // =====================================
     // ACCOUNT STATUS
-    // =====================================
-
     isActive: {
       type: Boolean,
       default: false
@@ -114,43 +95,64 @@ const studentSchema = new mongoose.Schema(
   }
 );
 
-// =====================================
-// DEPARTMENT & BATCH FILTERING
-// =====================================
+// ========================================
+// VALIDATE YEAR WITH SEMESTER
+// ========================================
 
-studentSchema.index(
-  {
-    department: 1,
-    batch: 1,
-    isActive: 1
-  },
-  {
-    name: "student_department_batch_status"
+studentSchema.pre("validate", function (next) {
+  const semesterNumber = Number(
+    String(this.semester).match(/^\d+/)?.[0]
+  );
+
+  if (
+    !Number.isInteger(semesterNumber) ||
+    semesterNumber < 1 ||
+    semesterNumber > 8
+  ) {
+    return next(new Error("Invalid student semester"));
   }
-);
 
-// =====================================
-// SEMESTER-WISE STUDENT LOOKUP
-// =====================================
+  const expectedYear = Math.ceil(semesterNumber / 2);
 
-studentSchema.index(
-  {
-    department: 1,
-    batch: 1,
-    semester: 1,
-    isActive: 1
-  },
-  {
-    name: "student_semester_lookup"
+  if (Number(this.year) !== expectedYear) {
+    return next(
+      new Error(
+        `Invalid academic year. ${this.semester} belongs to Year ${expectedYear}`
+      )
+    );
   }
-);
 
-// =====================================
-// MODEL
-// =====================================
+  next();
+});
 
-const Student =
-  mongoose.models.Student ||
-  mongoose.model("Student", studentSchema);
+// ========================================
+// INDEXES
+// ========================================
+
+studentSchema.index({
+  department: 1,
+  batch: 1,
+  isActive: 1
+});
+
+studentSchema.index({
+  department: 1,
+  batch: 1,
+  year: 1,
+  semester: 1,
+  isActive: 1
+});
+
+studentSchema.index({
+  session: 1,
+  year: 1,
+  semester: 1
+});
+
+// ========================================
+// EXPORT MODEL
+// ========================================
+
+const Student = mongoose.model("Student", studentSchema);
 
 export default Student;
