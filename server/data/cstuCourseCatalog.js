@@ -101,4 +101,15 @@ const cstuCourseCatalog = [
   { courseCode: "ICT 4000", courseName: "Project / Thesis", department: "ICT", year: 4, semester: 2, credit: 3, contactHours: 6, courseType: "Project" }
 ];
 
-export default cstuCourseCatalog;
+// Convert numeric semester into schema-compatible format
+const formattedCourseCatalog = cstuCourseCatalog.map((course) => ({
+  ...course,
+
+  semester:
+    course.semester === 1
+      ? "1st Semester"
+      : "2nd Semester"
+}));
+
+export default formattedCourseCatalog;
+

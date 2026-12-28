@@ -31,15 +31,25 @@ const getPagination = (query) => {
 };
 
 const normalizeSemester = (semester) => {
-  if (semester === 1 || semester === "1") {
-    return "1st Semester";
+  if (semester === undefined || semester === null) {
+    return "";
   }
 
-  if (semester === 2 || semester === "2") {
-    return "2nd Semester";
-  }
+  const value = String(semester).trim();
 
-  return semester;
+  const match = value.match(/(\d+)/);
+
+  if (!match) return value;
+
+  const number = Number(match[1]);
+
+  const suffix = {
+    1: "st",
+    2: "nd",
+    3: "rd"
+  }[number] || "th";
+
+  return `${number}${suffix} Semester`;
 };
 
 const handleDuplicateError = (error, res) => {
@@ -53,6 +63,10 @@ const handleDuplicateError = (error, res) => {
   return null;
 };
 
+const catalogIsValid = () => {
+  return Array.isArray(courseCatalog);
+};
+
 // ========================================
 // FIND COURSE IN OFFICIAL CATALOG
 // ========================================
@@ -62,13 +76,16 @@ const findCatalogCourse = ({
   year,
   semester
 }) => {
+  if (!catalogIsValid()) return null;
 
-  const normalizedCode = courseCode?.trim().toUpperCase();
+  const normalizedCode = String(courseCode || "")
+    .trim()
+    .toUpperCase();
 
   return courseCatalog.find((course) => {
-
     const codeMatches =
-      course.courseCode.toUpperCase() === normalizedCode;
+      String(course.courseCode || "").trim().toUpperCase() ===
+      normalizedCode;
 
     const yearMatches =
       Number(course.year) === Number(year);
@@ -82,9 +99,7 @@ const findCatalogCourse = ({
       yearMatches &&
       semesterMatches
     );
-
   });
-
 };
 
 // ========================================
@@ -92,7 +107,6 @@ const findCatalogCourse = ({
 // ========================================
 
 const validateTeacher = async (teacher) => {
-
   if (!teacher) return null;
 
   if (!isValidObjectId(teacher)) {
@@ -111,15 +125,13 @@ const validateTeacher = async (teacher) => {
   }
 
   return null;
-
 };
 
 // ========================================
-// VALIDATE COURSE
+// VALIDATE COURSE FIELDS
 // ========================================
 
 const validateCourseFields = (data) => {
-
   const requiredFields = [
     "courseCode",
     "courseName",
@@ -131,7 +143,6 @@ const validateCourseFields = (data) => {
   ];
 
   for (const field of requiredFields) {
-
     if (
       data[field] === undefined ||
       data[field] === null ||
@@ -139,11 +150,10 @@ const validateCourseFields = (data) => {
     ) {
       return `${field} is required`;
     }
-
   }
 
   if (
-    !Number.isFinite(Number(data.year)) ||
+    !Number.isInteger(Number(data.year)) ||
     Number(data.year) < 1 ||
     Number(data.year) > 4
   ) {
@@ -158,87 +168,103 @@ const validateCourseFields = (data) => {
   }
 
   return null;
-
 };
 
 // ========================================
-// 0. GET OFFICIAL COURSE CATALOG
+// CHECK CATALOG
+// ========================================
+
+const checkCatalogAvailability = (res) => {
+  if (!catalogIsValid()) {
+    res.status(500).json({
+      success: false,
+      message: "Course catalog data is not configured correctly."
+    });
+
+    return false;
+  }
+
+  return true;
+};
+
+// ========================================
+// 1. GET OFFICIAL COURSE CATALOG
 // GET /api/courses/catalog
 // ========================================
 
 export const getCourseCatalog = async (req, res) => {
-
   try {
+    if (!checkCatalogAvailability(res)) return;
 
     const {
       department,
       year,
-      semester
+      semester,
+      search
     } = req.query;
 
     let courses = [...courseCatalog];
 
     if (department) {
-
       courses = courses.filter(
-        course =>
-          course.department.toLowerCase() ===
-          department.toLowerCase()
+        (course) =>
+          String(course.department || "").toLowerCase() ===
+          department.trim().toLowerCase()
       );
-
     }
 
     if (year) {
-
       courses = courses.filter(
-        course => Number(course.year) === Number(year)
+        (course) => Number(course.year) === Number(year)
       );
-
     }
 
     if (semester) {
-
       courses = courses.filter(
-        course =>
+        (course) =>
           normalizeSemester(course.semester) ===
           normalizeSemester(semester)
       );
+    }
 
+    if (search) {
+      const searchText = search.trim().toLowerCase();
+
+      courses = courses.filter((course) =>
+        [
+          course.courseCode,
+          course.courseName,
+          course.department
+        ].some((value) =>
+          String(value || "").toLowerCase().includes(searchText)
+        )
+      );
     }
 
     return res.status(200).json({
-
       success: true,
-
       total: courses.length,
-
       courses
-
     });
 
   } catch (error) {
-
     console.error("Course Catalog Error:", error);
 
     return res.status(500).json({
-
       success: false,
-
       message: "Failed to retrieve course catalog"
-
     });
-
   }
-
 };
 
 // ========================================
-// 1. CREATE COURSE
+// 2. CREATE COURSE
+// POST /api/courses
 // ========================================
 
 export const createCourse = async (req, res) => {
-
   try {
+    if (!checkCatalogAvailability(res)) return;
 
     const {
       courseCode,
@@ -257,18 +283,11 @@ export const createCourse = async (req, res) => {
     const validationError = validateCourseFields(req.body);
 
     if (validationError) {
-
       return res.status(400).json({
-
         success: false,
-
         message: validationError
-
       });
-
     }
-
-    // Verify official syllabus information
 
     const syllabusCourse = findCatalogCourse({
       courseCode,
@@ -277,109 +296,68 @@ export const createCourse = async (req, res) => {
     });
 
     if (!syllabusCourse) {
-
       return res.status(400).json({
-
         success: false,
-
         message: "Course not found in official CSTU syllabus."
-
       });
-
     }
 
-    // Prevent duplicate academic offering
+    const normalizedCode =
+      syllabusCourse.courseCode.trim().toUpperCase();
+
+    const normalizedSem =
+      normalizeSemester(syllabusCourse.semester);
 
     const existingCourse = await Course.findOne({
-
-      courseCode: courseCode.trim().toUpperCase(),
-
-      year: Number(year),
-
-      semester: normalizeSemester(semester),
-
+      courseCode: normalizedCode,
+      year: Number(syllabusCourse.year),
+      semester: normalizedSem,
       batch: batch.trim(),
-
       session: session.trim()
-
     }).select("_id").lean();
 
     if (existingCourse) {
-
       return res.status(409).json({
-
         success: false,
-
         message: "This course already exists for this batch and semester."
-
       });
-
     }
-
-    // Teacher validation
 
     const teacherError = await validateTeacher(teacher);
 
     if (teacherError) {
-
       return res.status(400).json({
-
         success: false,
-
         message: teacherError
-
       });
-
     }
 
-    // Create course using trusted syllabus data
-
     const course = await Course.create({
-
       courseCode: syllabusCourse.courseCode,
-
       courseName: syllabusCourse.courseName,
-
       department: syllabusCourse.department,
-
       year: Number(syllabusCourse.year),
-
-      semester: normalizeSemester(syllabusCourse.semester),
-
-      credit: syllabusCourse.credit,
-
-      contactHours: syllabusCourse.contactHours,
-
+      semester: normalizedSem,
+      credit: Number(syllabusCourse.credit),
+      contactHours: Number(syllabusCourse.contactHours),
       courseType: syllabusCourse.courseType,
-
       batch: batch.trim(),
-
       session: session.trim(),
-
       teacher: teacher || null,
-
       isActive: true
-
     });
 
     const populatedCourse = await Course.findById(course._id)
-
       .populate("teacher", "teacherId fullName email")
-
       .lean();
 
     return res.status(201).json({
-
       success: true,
-
       message: "Course created successfully",
-
       course: populatedCourse
-
     });
 
   } catch (error) {
-
     console.error("Create Course Error:", error);
 
     const duplicateResponse = handleDuplicateError(error, res);
@@ -387,25 +365,19 @@ export const createCourse = async (req, res) => {
     if (duplicateResponse) return duplicateResponse;
 
     return res.status(500).json({
-
       success: false,
-
-      message: "Failed to create course"
-
+      message: error.message || "Failed to create course"
     });
-
   }
-
 };
 
 // ========================================
-// 2. GET ALL COURSES
+// 3. GET ALL COURSES
+// GET /api/courses
 // ========================================
 
 export const getCourses = async (req, res) => {
-
   try {
-
     const { page, limit, skip } = getPagination(req.query);
 
     const {
@@ -422,27 +394,22 @@ export const getCourses = async (req, res) => {
     const filter = {};
 
     if (search && search.trim()) {
-
       const safeSearch = escapeRegex(search.trim());
 
       filter.$or = [
-
         {
           courseCode: {
             $regex: safeSearch,
             $options: "i"
           }
         },
-
         {
           courseName: {
             $regex: safeSearch,
             $options: "i"
           }
         }
-
       ];
-
     }
 
     if (department) {
@@ -466,21 +433,14 @@ export const getCourses = async (req, res) => {
     }
 
     if (teacher) {
-
       if (!isValidObjectId(teacher)) {
-
         return res.status(400).json({
-
           success: false,
-
           message: "Invalid teacher ID"
-
         });
-
       }
 
       filter.teacher = teacher;
-
     }
 
     if (isActive === "true") {
@@ -492,284 +452,200 @@ export const getCourses = async (req, res) => {
     }
 
     const [courses, total] = await Promise.all([
-
       Course.find(filter)
-
         .populate("teacher", "teacherId fullName email")
-
         .sort({
           year: 1,
           semester: 1,
           courseCode: 1
         })
-
         .skip(skip)
-
         .limit(limit)
-
         .lean(),
 
       Course.countDocuments(filter)
-
     ]);
 
     return res.status(200).json({
-
       success: true,
-
       total,
-
       page,
-
       limit,
-
       totalPages: Math.ceil(total / limit),
-
       hasNextPage: page * limit < total,
-
       hasPrevPage: page > 1,
-
       courses
-
     });
 
   } catch (error) {
-
     console.error("Get Courses Error:", error);
 
     return res.status(500).json({
-
       success: false,
-
       message: "Failed to retrieve courses"
-
     });
-
   }
-
 };
 
 // ========================================
-// 3. GET SINGLE COURSE
+// 4. GET SINGLE COURSE
+// GET /api/courses/:id
 // ========================================
 
 export const getCourseById = async (req, res) => {
-
   try {
-
     const { id } = req.params;
 
     if (!isValidObjectId(id)) {
-
       return res.status(400).json({
-
         success: false,
-
         message: "Invalid course ID"
-
       });
-
     }
 
     const course = await Course.findById(id)
-
       .populate("teacher", "teacherId fullName email")
-
       .lean();
 
     if (!course) {
-
       return res.status(404).json({
-
         success: false,
-
         message: "Course not found"
-
       });
-
     }
 
     return res.status(200).json({
-
       success: true,
-
       course
-
     });
 
   } catch (error) {
-
     console.error("Get Course Error:", error);
 
     return res.status(500).json({
-
       success: false,
-
       message: "Failed to retrieve course"
-
     });
-
   }
-
 };
 
 // ========================================
-// 4. UPDATE COURSE
+// 5. UPDATE COURSE
+// PUT /api/courses/:id
 // ========================================
 
 export const updateCourse = async (req, res) => {
-
   try {
+    if (!checkCatalogAvailability(res)) return;
 
     const { id } = req.params;
 
     if (!isValidObjectId(id)) {
-
       return res.status(400).json({
-
         success: false,
-
         message: "Invalid course ID"
-
       });
-
     }
 
     const course = await Course.findById(id);
 
     if (!course) {
-
       return res.status(404).json({
-
         success: false,
-
         message: "Course not found"
-
       });
-
     }
 
     const newCode = req.body.courseCode || course.courseCode;
-
     const newYear = req.body.year ?? course.year;
-
     const newSemester = req.body.semester || course.semester;
 
     const syllabusCourse = findCatalogCourse({
-
       courseCode: newCode,
-
       year: newYear,
-
       semester: newSemester
-
     });
 
     if (!syllabusCourse) {
-
       return res.status(400).json({
-
         success: false,
-
         message: "Course not found in official CSTU syllabus."
-
       });
-
     }
 
-    const allowedFields = [
+    const newBatch = req.body.batch ?? course.batch;
+    const newSession = req.body.session ?? course.session;
 
-      "batch",
-
-      "session"
-
-    ];
-
-    for (const field of allowedFields) {
-
-      if (req.body[field] !== undefined) {
-
-        if (
-          typeof req.body[field] !== "string" ||
-          !req.body[field].trim()
-        ) {
-
-          return res.status(400).json({
-
-            success: false,
-
-            message: `${field} is required`
-
-          });
-
-        }
-
-        course[field] = req.body[field].trim();
-
-      }
-
+    if (
+      typeof newBatch !== "string" ||
+      !newBatch.trim() ||
+      typeof newSession !== "string" ||
+      !newSession.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Batch and session are required."
+      });
     }
 
-    // Update official syllabus fields
+    const duplicate = await Course.findOne({
+      _id: { $ne: id },
+      courseCode: syllabusCourse.courseCode,
+      year: Number(syllabusCourse.year),
+      semester: normalizeSemester(syllabusCourse.semester),
+      batch: newBatch.trim(),
+      session: newSession.trim()
+    }).select("_id").lean();
 
+    if (duplicate) {
+      return res.status(409).json({
+        success: false,
+        message: "This course already exists for this batch and semester."
+      });
+    }
+
+    const teacherId =
+      req.body.teacher !== undefined
+        ? req.body.teacher
+        : course.teacher;
+
+    const teacherError = await validateTeacher(teacherId);
+
+    if (teacherError) {
+      return res.status(400).json({
+        success: false,
+        message: teacherError
+      });
+    }
+
+    // Official syllabus information
     course.courseCode = syllabusCourse.courseCode;
-
     course.courseName = syllabusCourse.courseName;
-
     course.department = syllabusCourse.department;
-
     course.year = Number(syllabusCourse.year);
-
     course.semester = normalizeSemester(syllabusCourse.semester);
-
-    course.credit = syllabusCourse.credit;
-
-    course.contactHours = syllabusCourse.contactHours;
-
+    course.credit = Number(syllabusCourse.credit);
+    course.contactHours = Number(syllabusCourse.contactHours);
     course.courseType = syllabusCourse.courseType;
 
-    // Teacher
-
-    if (req.body.teacher !== undefined) {
-
-      const teacherError = await validateTeacher(req.body.teacher);
-
-      if (teacherError) {
-
-        return res.status(400).json({
-
-          success: false,
-
-          message: teacherError
-
-        });
-
-      }
-
-      course.teacher = req.body.teacher || null;
-
-    }
+    // Admin-managed information
+    course.batch = newBatch.trim();
+    course.session = newSession.trim();
+    course.teacher = teacherId || null;
 
     await course.save();
 
     const updatedCourse = await Course.findById(course._id)
-
       .populate("teacher", "teacherId fullName email")
-
       .lean();
 
     return res.status(200).json({
-
       success: true,
-
       message: "Course updated successfully",
-
       course: updatedCourse
-
     });
 
   } catch (error) {
-
     console.error("Update Course Error:", error);
 
     const duplicateResponse = handleDuplicateError(error, res);
@@ -777,185 +653,124 @@ export const updateCourse = async (req, res) => {
     if (duplicateResponse) return duplicateResponse;
 
     return res.status(500).json({
-
       success: false,
-
-      message: "Failed to update course"
-
+      message: error.message || "Failed to update course"
     });
-
   }
-
 };
 
 // ========================================
-// 5. DEACTIVATE COURSE
+// 6. DEACTIVATE COURSE
+// PATCH /api/courses/:id/deactivate
 // ========================================
 
 export const deactivateCourse = async (req, res) => {
-
   try {
-
     const { id } = req.params;
 
     if (!isValidObjectId(id)) {
-
       return res.status(400).json({
-
         success: false,
-
         message: "Invalid course ID"
-
       });
-
     }
 
     const course = await Course.findByIdAndUpdate(
-
       id,
-
       { $set: { isActive: false } },
-
       { new: true, runValidators: true }
-
     );
 
     if (!course) {
-
       return res.status(404).json({
-
         success: false,
-
         message: "Course not found"
-
       });
-
     }
 
     return res.status(200).json({
-
       success: true,
-
-      message: "Course deactivated successfully"
-
+      message: "Course deactivated successfully",
+      course
     });
 
   } catch (error) {
-
     console.error("Deactivate Course Error:", error);
 
     return res.status(500).json({
-
       success: false,
-
       message: "Failed to deactivate course"
-
     });
-
   }
-
 };
 
 // ========================================
-// 6. ACTIVATE COURSE
+// 7. ACTIVATE COURSE
+// PATCH /api/courses/:id/activate
 // ========================================
 
 export const activateCourse = async (req, res) => {
-
   try {
-
     const { id } = req.params;
 
     if (!isValidObjectId(id)) {
-
       return res.status(400).json({
-
         success: false,
-
         message: "Invalid course ID"
-
       });
-
     }
 
     const course = await Course.findByIdAndUpdate(
-
       id,
-
       { $set: { isActive: true } },
-
       { new: true, runValidators: true }
-
     );
 
     if (!course) {
-
       return res.status(404).json({
-
         success: false,
-
         message: "Course not found"
-
       });
-
     }
 
     return res.status(200).json({
-
       success: true,
-
-      message: "Course activated successfully"
-
+      message: "Course activated successfully",
+      course
     });
 
   } catch (error) {
-
     console.error("Activate Course Error:", error);
 
     return res.status(500).json({
-
       success: false,
-
       message: "Failed to activate course"
-
     });
-
   }
-
 };
 
 // ========================================
-// 7. DELETE COURSE (SOFT DELETE)
+// 8. DELETE COURSE (SOFT DELETE)
 // ========================================
 
 export const deleteCourse = async (req, res) => {
-
   return deactivateCourse(req, res);
-
 };
 
 // ========================================
-// 8. COURSE STATISTICS
+// 9. COURSE STATISTICS
+// GET /api/courses/stats
 // ========================================
 
 export const getCourseStats = async (req, res) => {
-
   try {
-
     const [
-
       totalCourses,
-
       activeCourses,
-
       inactiveCourses,
-
       totalTeachers,
-
       departmentStats
-
     ] = await Promise.all([
-
       Course.countDocuments(),
 
       Course.countDocuments({
@@ -971,13 +786,11 @@ export const getCourseStats = async (req, res) => {
       }),
 
       Course.aggregate([
-
         {
           $match: {
             isActive: true
           }
         },
-
         {
           $group: {
             _id: "$department",
@@ -986,49 +799,33 @@ export const getCourseStats = async (req, res) => {
             }
           }
         },
-
         {
           $sort: {
             total: -1
           }
         }
-
       ])
-
     ]);
 
     return res.status(200).json({
-
       success: true,
 
       statistics: {
-
         totalCourses,
-
         activeCourses,
-
         inactiveCourses,
-
         totalTeachers
-
       },
 
       departmentStats
-
     });
 
   } catch (error) {
-
     console.error("Course Statistics Error:", error);
 
     return res.status(500).json({
-
       success: false,
-
       message: "Failed to retrieve course statistics"
-
     });
-
   }
-
 };
