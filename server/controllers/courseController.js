@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import Course from "../models/Course.js";
 import Teacher from "../models/Teacher.js";
 
-import { courseCatalog } from "../data/cstuCourseCatalog.js";
+import courseCatalog from "../data/cstuCourseCatalog.js";
 
 // ========================================
 // HELPER FUNCTIONS
