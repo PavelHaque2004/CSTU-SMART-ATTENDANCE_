@@ -1,83 +1,80 @@
+
 import mongoose from "mongoose";
 
 const courseSchema = new mongoose.Schema(
   {
-    // =====================================
-    // COURSE CODE
-    // =====================================
-
     courseCode: {
       type: String,
-      required: [true, "Course code is required"],
-      unique: true,
+      required: true,
       uppercase: true,
       trim: true
     },
 
-    // =====================================
-    // COURSE NAME
-    // =====================================
-
     courseName: {
       type: String,
-      required: [true, "Course name is required"],
+      required: true,
       trim: true
     },
-
-    // =====================================
-    // COURSE CREDIT
-    // =====================================
-
-    credit: {
-      type: Number,
-      required: [true, "Course credit is required"],
-      min: [0.5, "Credit must be at least 0.5"],
-      max: [10, "Credit cannot exceed 10"]
-    },
-
-    // =====================================
-    // DEPARTMENT
-    // =====================================
 
     department: {
       type: String,
-      required: [true, "Department is required"],
+      required: true,
       trim: true
     },
 
-    // =====================================
-    // SEMESTER
-    // =====================================
+    year: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: 4
+    },
 
     semester: {
       type: String,
-      required: [true, "Semester is required"],
+      required: true,
+      enum: ["1st Semester", "2nd Semester"]
+    },
+
+    credit: {
+      type: Number,
+      required: true,
+      min: 0.5,
+      max: 10
+    },
+
+    contactHours: {
+      type: Number,
+      default: 0
+    },
+
+    courseType: {
+      type: String,
+      enum: ["Theory", "Sessional", "Project", "Training", "Optional"],
+      default: "Theory"
+    },
+
+    batch: {
+      type: String,
+      required: true,
       trim: true
     },
 
-    // =====================================
-    // ASSIGNED TEACHER
-    // =====================================
+    session: {
+      type: String,
+      required: true,
+      trim: true
+    },
 
     teacher: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Teacher",
-      required: [true, "Teacher is required"]
+      default: null
     },
-
-    // =====================================
-    // DESCRIPTION
-    // =====================================
 
     description: {
       type: String,
-      default: "",
-      trim: true
+      default: ""
     },
-
-    // =====================================
-    // COURSE STATUS
-    // =====================================
 
     isActive: {
       type: Boolean,
@@ -89,51 +86,37 @@ const courseSchema = new mongoose.Schema(
   }
 );
 
-// =====================================
-// 1. DEPARTMENT & SEMESTER SEARCH
-// =====================================
+// Same course cannot be added twice
+// for the same batch and session.
 
 courseSchema.index(
   {
-    department: 1,
+    courseCode: 1,
+    year: 1,
     semester: 1,
-    isActive: 1
+    batch: 1,
+    session: 1
   },
   {
-    name: "course_department_semester_status"
+    unique: true,
+    name: "unique_course_batch_session"
   }
 );
 
-// =====================================
-// 2. TEACHER COURSE SEARCH
-// =====================================
+courseSchema.index({
+  department: 1,
+  semester: 1,
+  isActive: 1
+});
 
-courseSchema.index(
-  {
-    teacher: 1,
-    isActive: 1
-  },
-  {
-    name: "course_teacher_status"
-  }
-);
+courseSchema.index({
+  teacher: 1,
+  isActive: 1
+});
 
-// =====================================
-// 3. COURSE DATE SORTING
-// =====================================
-
-courseSchema.index(
-  {
-    createdAt: -1
-  },
-  {
-    name: "course_created_date"
-  }
-);
-
-// =====================================
-// MODEL
-// =====================================
+courseSchema.index({
+  createdAt: -1
+});
 
 const Course =
   mongoose.models.Course ||
