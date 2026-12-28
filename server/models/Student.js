@@ -94,12 +94,11 @@ const studentSchema = new mongoose.Schema(
     timestamps: true
   }
 );
-
 // ========================================
 // VALIDATE YEAR WITH SEMESTER
 // ========================================
 
-studentSchema.pre("validate", function (next) {
+studentSchema.pre("validate", function () {
   const semesterNumber = Number(
     String(this.semester).match(/^\d+/)?.[0]
   );
@@ -109,22 +108,17 @@ studentSchema.pre("validate", function (next) {
     semesterNumber < 1 ||
     semesterNumber > 8
   ) {
-    return next(new Error("Invalid student semester"));
+    throw new Error("Invalid student semester");
   }
 
   const expectedYear = Math.ceil(semesterNumber / 2);
 
   if (Number(this.year) !== expectedYear) {
-    return next(
-      new Error(
-        `Invalid academic year. ${this.semester} belongs to Year ${expectedYear}`
-      )
+    throw new Error(
+      `Invalid academic year. ${this.semester} belongs to Year ${expectedYear}`
     );
   }
-
-  next();
 });
-
 // ========================================
 // INDEXES
 // ========================================
