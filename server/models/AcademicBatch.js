@@ -7,7 +7,6 @@ import mongoose from "mongoose";
 
 const academicBatchSchema = new mongoose.Schema(
   {
-
     // =====================================
     // 1. DEPARTMENT REFERENCE
     // =====================================
@@ -15,7 +14,8 @@ const academicBatchSchema = new mongoose.Schema(
     department: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Department",
-      required: [true, "Department is required"]
+      required: [true, "Department is required"],
+      index: true
     },
 
     // =====================================
@@ -29,6 +29,7 @@ const academicBatchSchema = new mongoose.Schema(
       trim: true,
       minlength: [9, "Batch code must be 9 characters"],
       maxlength: [9, "Batch code must be 9 characters"],
+      uppercase: false,
       match: [
         /^\d{4}-\d{4}$/,
         "Batch code must follow YYYY-YYYY format."
@@ -92,7 +93,7 @@ academicBatchSchema.pre("validate", function () {
   // =====================================
 
   if (this.batchCode) {
-    this.batchCode = this.batchCode.trim();
+    this.batchCode = String(this.batchCode).trim();
   }
 
   // =====================================
@@ -101,28 +102,47 @@ academicBatchSchema.pre("validate", function () {
 
   if (
     Number.isInteger(this.startYear) &&
-    Number.isInteger(this.endYear) &&
-    this.endYear !== this.startYear + 1
+    Number.isInteger(this.endYear)
   ) {
-    this.invalidate(
-      "endYear",
-      "End year must be exactly one year after start year."
-    );
+    if (this.endYear !== this.startYear + 1) {
+      this.invalidate(
+        "endYear",
+        "End year must be exactly one year after start year."
+      );
+    }
   }
 
   // =====================================
-  // VALIDATE BATCH CODE
+  // VALIDATE BATCH CODE AGAINST YEARS
   // =====================================
 
   if (
     Number.isInteger(this.startYear) &&
     Number.isInteger(this.endYear) &&
-    this.batchCode &&
-    this.batchCode !== `${this.startYear}-${this.endYear}`
+    this.batchCode
+  ) {
+    const expectedBatchCode =
+      `${this.startYear}-${this.endYear}`;
+
+    if (this.batchCode !== expectedBatchCode) {
+      this.invalidate(
+        "batchCode",
+        "Batch code must match startYear and endYear."
+      );
+    }
+  }
+
+  // =====================================
+  // VALIDATE DEPARTMENT OBJECT ID
+  // =====================================
+
+  if (
+    this.department &&
+    !mongoose.isValidObjectId(this.department)
   ) {
     this.invalidate(
-      "batchCode",
-      "Batch code must match startYear and endYear."
+      "department",
+      "Invalid department reference."
     );
   }
 });

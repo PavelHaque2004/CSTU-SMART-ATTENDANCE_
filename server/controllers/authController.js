@@ -51,6 +51,9 @@ const normalizeEmail = (email) =>
 const normalizeDepartment = (department) =>
   String(department || "").trim().toUpperCase();
 
+const normalizeBatchValue = (batch) =>
+  String(batch || "").trim();
+
 const isValidEmail = (email) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
@@ -101,6 +104,7 @@ const getAcademicYear = (semester) => {
   return Math.ceil(semesterNumber / 2);
 };
 
+// Student Model format: first / second
 const getAcademicSemester = (semester) => {
   const semesterNumber = Number(
     String(semester).match(/^([1-8])/)?.[1]
@@ -115,8 +119,8 @@ const getAcademicSemester = (semester) => {
   }
 
   return semesterNumber % 2 === 0
-    ? "2nd Semester"
-    : "1st Semester";
+    ? "second"
+    : "first";
 };
 
 // =====================================================
@@ -153,22 +157,41 @@ const findActiveDepartment = async (departmentCode) => {
   return Department.findOne({
     departmentCode: normalizeDepartment(departmentCode),
     isActive: true
-  }).select("_id departmentCode departmentName");
+  }).select("_id departmentCode departmentName isActive");
 };
 
 // =====================================================
 // VALIDATE ACTIVE ACADEMIC BATCH
+// Accepts MongoDB ID OR batchCode
+// Always returns the actual database document
 // =====================================================
 
 const findActiveAcademicBatch = async (
   departmentId,
-  batchCode
+  batchValue
 ) => {
-  return AcademicBatch.findOne({
+  const value = normalizeBatchValue(batchValue);
+
+  if (!value || !departmentId) {
+    return null;
+  }
+
+  const query = {
     department: departmentId,
-    batchCode: String(batchCode || "").trim(),
     isActive: true
-  }).select("_id batchCode");
+  };
+
+  if (isValidObjectId(value)) {
+    query.$or = [
+      { _id: value },
+      { batchCode: value }
+    ];
+  } else {
+    query.batchCode = value;
+  }
+
+  return AcademicBatch.findOne(query)
+    .select("_id batchCode department isActive");
 };
 
 // =====================================================
@@ -193,18 +216,30 @@ export const registerStudent = async (req, res) => {
       req.body.admissionSession || req.body.session || ""
     ).trim();
 
-    const currentBatch = String(
-      req.body.currentBatch || req.body.batch || ""
-    ).trim();
+    const submittedBatch = normalizeBatchValue(
+      req.body.currentBatch || req.body.batch
+    );
 
     const normalizedName = String(name || "").trim();
-    const normalizedStudentId = String(studentId || "").trim();
+
+    const normalizedStudentId = String(
+      studentId || ""
+    ).trim();
+
     const normalizedPhone = String(phone || "").trim();
-    const normalizedDepartment = normalizeDepartment(department);
-    const normalizedSemester = String(semester || "").trim();
+
+    const normalizedDepartment =
+      normalizeDepartment(department);
+
+    const normalizedSemester = String(
+      semester || ""
+    ).trim();
+
     const normalizedEmail = normalizeEmail(email);
 
-    // Required fields
+    // ================================================
+    // REQUIRED FIELDS
+    // ================================================
 
     const requiredFields = {
       name: normalizedName,
@@ -213,7 +248,7 @@ export const registerStudent = async (req, res) => {
       phone: normalizedPhone,
       department: normalizedDepartment,
       admissionSession,
-      currentBatch,
+      currentBatch: submittedBatch,
       semester: normalizedSemester,
       password
     };
@@ -232,14 +267,16 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // Validate fields
+    // ================================================
+    // VALIDATE INPUT
+    // ================================================
 
     if (
       !isValidText(normalizedName, 100) ||
       !isValidText(normalizedStudentId, 50) ||
       !isValidText(normalizedPhone, 20) ||
       !isValidText(admissionSession, 50) ||
-      !isValidText(currentBatch, 50)
+      !isValidText(submittedBatch, 50)
     ) {
       return sendValidationError(
         res,
@@ -268,10 +305,17 @@ export const registerStudent = async (req, res) => {
       );
     }
 
-    // Academic calculation
+    // ================================================
+    // CALCULATE ACADEMIC INFORMATION
+    // ================================================
 
-    const academicYear = getAcademicYear(normalizedSemester);
-    const academicSemester = getAcademicSemester(normalizedSemester);
+    const academicYear = getAcademicYear(
+      normalizedSemester
+    );
+
+    const academicSemester = getAcademicSemester(
+      normalizedSemester
+    );
 
     if (!academicYear || !academicSemester) {
       return sendValidationError(
@@ -280,7 +324,9 @@ export const registerStudent = async (req, res) => {
       );
     }
 
-    // Validate department
+    // ================================================
+    // VALIDATE DEPARTMENT
+    // ================================================
 
     const departmentDocument =
       await findActiveDepartment(normalizedDepartment);
@@ -292,31 +338,40 @@ export const registerStudent = async (req, res) => {
       );
     }
 
-    // Validate current batch
+    // ================================================
+    // VALIDATE CURRENT BATCH
+    // Accepts ID or batchCode
+    // ================================================
 
     const batchDocument = await findActiveAcademicBatch(
       departmentDocument._id,
-      currentBatch
+      submittedBatch
     );
 
     if (!batchDocument) {
       return sendValidationError(
         res,
-        "Selected current batch does not exist or is inactive"
+        "Selected current batch does not exist or is inactive for this department"
       );
     }
 
-    // Check duplicates
+    // Always store the actual batchCode
+    const currentBatch = batchDocument.batchCode;
 
-    const [existingUser, existingStudent] = await Promise.all([
-      User.findOne({
-        email: normalizedEmail
-      }).select("_id"),
+    // ================================================
+    // CHECK DUPLICATES
+    // ================================================
 
-      Student.findOne({
-        studentId: normalizedStudentId
-      }).select("_id")
-    ]);
+    const [existingUser, existingStudent] =
+      await Promise.all([
+        User.findOne({
+          email: normalizedEmail
+        }).select("_id"),
+
+        Student.findOne({
+          studentId: normalizedStudentId
+        }).select("_id")
+      ]);
 
     if (existingUser) {
       return res.status(409).json({
@@ -332,11 +387,15 @@ export const registerStudent = async (req, res) => {
       });
     }
 
-    // Hash password
+    // ================================================
+    // HASH PASSWORD
+    // ================================================
 
     const hashedPassword = await hashPassword(password);
 
-    // Create user
+    // ================================================
+    // CREATE USER
+    // ================================================
 
     const user = await User.create({
       name: normalizedName,
@@ -349,7 +408,9 @@ export const registerStudent = async (req, res) => {
 
     createdUserId = user._id;
 
-    // Create student profile
+    // ================================================
+    // CREATE STUDENT PROFILE
+    // ================================================
 
     const student = await Student.create({
       user: user._id,
@@ -365,7 +426,7 @@ export const registerStudent = async (req, res) => {
       admissionSession,
       session: admissionSession,
 
-      // Current academic batch
+      // Canonical current batch code
       currentBatch,
       batch: currentBatch,
 
@@ -379,7 +440,9 @@ export const registerStudent = async (req, res) => {
       isActive: false
     });
 
-    // Initial academic history
+    // ================================================
+    // INITIAL ACADEMIC HISTORY
+    // ================================================
 
     try {
       await StudentAcademicHistory.create({
@@ -396,8 +459,13 @@ export const registerStudent = async (req, res) => {
       );
     }
 
+    // ================================================
+    // RESPONSE
+    // ================================================
+
     return res.status(201).json({
       success: true,
+
       message:
         "Student registration successful. Wait for Admin approval.",
 
@@ -413,6 +481,11 @@ export const registerStudent = async (req, res) => {
 
   } catch (error) {
     console.error("Student Registration Error:", error);
+
+    // ================================================
+    // SAFE CLEANUP
+    // Delete user only if student profile was not created
+    // ================================================
 
     if (createdUserId) {
       try {
@@ -470,10 +543,23 @@ export const registerTeacher = async (req, res) => {
     } = req.body;
 
     const normalizedName = String(name || "").trim();
-    const normalizedTeacherId = String(teacherId || "").trim();
-    const normalizedDepartment = normalizeDepartment(department);
-    const normalizedDesignation = String(designation || "").trim();
+
+    const normalizedTeacherId = String(
+      teacherId || ""
+    ).trim();
+
+    const normalizedDepartment =
+      normalizeDepartment(department);
+
+    const normalizedDesignation = String(
+      designation || ""
+    ).trim();
+
     const normalizedEmail = normalizeEmail(email);
+
+    // ================================================
+    // REQUIRED FIELDS
+    // ================================================
 
     const requiredFields = {
       name: normalizedName,
@@ -524,7 +610,9 @@ export const registerTeacher = async (req, res) => {
       );
     }
 
-    // Validate department
+    // ================================================
+    // VALIDATE DEPARTMENT
+    // ================================================
 
     const departmentDocument =
       await findActiveDepartment(normalizedDepartment);
@@ -536,17 +624,20 @@ export const registerTeacher = async (req, res) => {
       );
     }
 
-    // Check duplicates
+    // ================================================
+    // CHECK DUPLICATES
+    // ================================================
 
-    const [existingUser, existingTeacher] = await Promise.all([
-      User.findOne({
-        email: normalizedEmail
-      }).select("_id"),
+    const [existingUser, existingTeacher] =
+      await Promise.all([
+        User.findOne({
+          email: normalizedEmail
+        }).select("_id"),
 
-      Teacher.findOne({
-        teacherId: normalizedTeacherId
-      }).select("_id")
-    ]);
+        Teacher.findOne({
+          teacherId: normalizedTeacherId
+        }).select("_id")
+      ]);
 
     if (existingUser) {
       return res.status(409).json({
@@ -562,11 +653,15 @@ export const registerTeacher = async (req, res) => {
       });
     }
 
-    // Hash password
+    // ================================================
+    // HASH PASSWORD
+    // ================================================
 
     const hashedPassword = await hashPassword(password);
 
-    // Create user
+    // ================================================
+    // CREATE USER
+    // ================================================
 
     const user = await User.create({
       name: normalizedName,
@@ -579,7 +674,9 @@ export const registerTeacher = async (req, res) => {
 
     createdUserId = user._id;
 
-    // Create teacher profile
+    // ================================================
+    // CREATE TEACHER PROFILE
+    // ================================================
 
     await Teacher.create({
       user: user._id,
@@ -905,7 +1002,9 @@ export const approveRegistration = async (req, res) => {
 
     let enrollmentResult = null;
 
+    // ================================================
     // STUDENT APPROVAL
+    // ================================================
 
     if (user.role === "student") {
       const profile = await Student.findOne({
@@ -920,21 +1019,22 @@ export const approveRegistration = async (req, res) => {
       }
 
       // Preserve original admission session
-
       const admissionSession =
         profile.admissionSession || profile.session;
 
-      const currentBatch =
+      const submittedBatch =
         profile.currentBatch || profile.batch;
 
-      if (!admissionSession || !currentBatch) {
+      if (!admissionSession || !submittedBatch) {
         return sendValidationError(
           res,
           "Student admission session or current batch is missing"
         );
       }
 
-      // Validate semester
+      // ==============================================
+      // VALIDATE SEMESTER
+      // ==============================================
 
       if (!VALID_SEMESTERS.includes(profile.semester)) {
         return sendValidationError(
@@ -943,8 +1043,13 @@ export const approveRegistration = async (req, res) => {
         );
       }
 
-      const academicYear = getAcademicYear(profile.semester);
-      const academicSemester = getAcademicSemester(profile.semester);
+      const academicYear = getAcademicYear(
+        profile.semester
+      );
+
+      const academicSemester = getAcademicSemester(
+        profile.semester
+      );
 
       if (!academicYear || !academicSemester) {
         return sendValidationError(
@@ -953,7 +1058,9 @@ export const approveRegistration = async (req, res) => {
         );
       }
 
-      // Validate department
+      // ==============================================
+      // VALIDATE DEPARTMENT
+      // ==============================================
 
       const normalizedDepartment =
         normalizeDepartment(profile.department);
@@ -968,21 +1075,29 @@ export const approveRegistration = async (req, res) => {
         );
       }
 
-      // Validate current batch
+      // ==============================================
+      // VALIDATE CURRENT BATCH
+      // Accepts ID or batchCode
+      // ==============================================
 
       const batchDocument = await findActiveAcademicBatch(
         departmentDocument._id,
-        currentBatch
+        submittedBatch
       );
 
       if (!batchDocument) {
         return sendValidationError(
           res,
-          "Student current batch is missing or inactive"
+          "Student current batch is missing or inactive for this department"
         );
       }
 
-      // Validate academic status
+      // Always normalize to actual batchCode
+      const currentBatch = batchDocument.batchCode;
+
+      // ==============================================
+      // VALIDATE ACADEMIC STATUS
+      // ==============================================
 
       const academicStatus =
         profile.academicStatus || "Active";
@@ -1003,13 +1118,17 @@ export const approveRegistration = async (req, res) => {
         );
       }
 
-      // Synchronize academic information
+      // ==============================================
+      // SYNCHRONIZE ACADEMIC INFORMATION
+      // ==============================================
 
       profile.department = normalizedDepartment;
 
+      // Keep original admission session unchanged
       profile.admissionSession = admissionSession;
       profile.session = admissionSession;
 
+      // Store canonical batch code
       profile.currentBatch = currentBatch;
       profile.batch = currentBatch;
 
@@ -1019,19 +1138,27 @@ export const approveRegistration = async (req, res) => {
 
       await profile.save();
 
-      // Automatic enrollment
-      // This service must preserve historical enrollments.
+      // ==============================================
+      // AUTOMATIC COURSE ENROLLMENT
+      // Historical enrollments must be preserved
+      // ==============================================
 
-      enrollmentResult = await autoEnrollStudent(profile._id);
+      enrollmentResult = await autoEnrollStudent(
+        profile._id
+      );
 
-      // Activate student profile
+      // ==============================================
+      // ACTIVATE STUDENT PROFILE
+      // ==============================================
 
       profile.isActive = true;
 
       await profile.save();
     }
 
+    // ================================================
     // TEACHER APPROVAL
+    // ================================================
 
     if (user.role === "teacher") {
       const profile = await Teacher.findOne({
@@ -1064,7 +1191,9 @@ export const approveRegistration = async (req, res) => {
       await profile.save();
     }
 
-    // Approve user account last
+    // ================================================
+    // APPROVE USER ACCOUNT LAST
+    // ================================================
 
     user.verificationStatus = "approved";
     user.isActive = true;
@@ -1084,10 +1213,14 @@ export const approveRegistration = async (req, res) => {
             academicYear: enrollmentResult.academicYear,
             semester: enrollmentResult.courseSemester,
             matchedCourses: enrollmentResult.matchedCourses,
-            newEnrollmentCount: enrollmentResult.newEnrollmentCount,
-            reactivatedCount: enrollmentResult.reactivatedCount,
-            alreadyActiveCount: enrollmentResult.alreadyActiveCount,
-            deactivatedCount: enrollmentResult.deactivatedCount
+            newEnrollmentCount:
+              enrollmentResult.newEnrollmentCount,
+            reactivatedCount:
+              enrollmentResult.reactivatedCount,
+            alreadyActiveCount:
+              enrollmentResult.alreadyActiveCount,
+            deactivatedCount:
+              enrollmentResult.deactivatedCount
           }
         : null
     });

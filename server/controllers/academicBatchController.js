@@ -4,6 +4,7 @@ import AcademicBatch from "../models/AcademicBatch.js";
 import Department from "../models/Department.js";
 import Student from "../models/Student.js";
 import Course from "../models/Course.js";
+import Curriculum from "../models/Curriculum.js";
 
 // ========================================
 // HELPERS
@@ -25,15 +26,14 @@ const isValidObjectId = (id) => {
 const handleServerError = (res, error, message) => {
   console.error(message, error);
 
-  // Duplicate key error
   if (error.code === 11000) {
     return res.status(409).json({
       success: false,
-      message: "This batch already exists in this department."
+      message:
+        "This batch already exists in this department."
     });
   }
 
-  // Validation error
   if (error.name === "ValidationError") {
     return res.status(400).json({
       success: false,
@@ -41,7 +41,6 @@ const handleServerError = (res, error, message) => {
     });
   }
 
-  // Cast error
   if (error.name === "CastError") {
     return res.status(400).json({
       success: false,
@@ -107,7 +106,7 @@ const findActiveDepartment = async (departmentId) => {
 };
 
 // ========================================
-// CHECK EXISTING BATCH REFERENCES
+// CHECK ALL BATCH REFERENCES
 // ========================================
 
 const hasBatchReferences = async (batch) => {
@@ -121,7 +120,10 @@ const hasBatchReferences = async (batch) => {
 
   const departmentCode = department.departmentCode;
 
-  // Check students using this batch
+  // ========================================
+  // 1. STUDENT REFERENCES
+  // ========================================
+
   const studentExists = await Student.exists({
     department: departmentCode,
     $or: [
@@ -134,7 +136,10 @@ const hasBatchReferences = async (batch) => {
     return true;
   }
 
-  // Check courses using this batch
+  // ========================================
+  // 2. COURSE REFERENCES
+  // ========================================
+
   const courseExists = await Course.exists({
     batch: batch.batchCode,
     $or: [
@@ -143,7 +148,97 @@ const hasBatchReferences = async (batch) => {
     ]
   });
 
-  return Boolean(courseExists);
+  if (courseExists) {
+    return true;
+  }
+
+  // ========================================
+  // 3. CURRICULUM REFERENCES
+  // ========================================
+
+  const curriculumExists = await Curriculum.exists({
+    effectiveFromBatch: batch._id
+  });
+
+  return Boolean(curriculumExists);
+};
+
+// ========================================
+// CHECK ACTIVE BATCH USAGE
+// ========================================
+
+const hasActiveBatchUsage = async (batch) => {
+  const department = await Department.findById(
+    batch.department
+  ).select("departmentCode");
+
+  if (!department) {
+    return false;
+  }
+
+  const departmentCode = department.departmentCode;
+
+  // ========================================
+  // 1. ACTIVE STUDENTS
+  // ========================================
+
+  const activeStudentExists = await Student.exists({
+    department: departmentCode,
+    currentBatch: batch.batchCode,
+    isActive: true,
+    academicStatus: {
+      $in: [
+        "Active",
+        "Repeating",
+        "Rejoining"
+      ]
+    }
+  });
+
+  if (activeStudentExists) {
+    return true;
+  }
+
+  // ========================================
+  // 2. ACTIVE COURSES
+  // ========================================
+
+  const activeCourseExists = await Course.exists({
+    batch: batch.batchCode,
+    isActive: true,
+    $or: [
+      { department: departmentCode },
+      { targetDepartments: departmentCode }
+    ]
+  });
+
+  if (activeCourseExists) {
+    return true;
+  }
+
+  // ========================================
+  // 3. ACTIVE CURRICULUM
+  // ========================================
+
+  const activeCurriculumExists = await Curriculum.exists({
+    effectiveFromBatch: batch._id,
+    isActive: true
+  });
+
+  return Boolean(activeCurriculumExists);
+};
+
+// ========================================
+// POPULATE BATCH DEPARTMENT
+// ========================================
+
+const populateBatchDepartment = async (batch) => {
+  await batch.populate(
+    "department",
+    "departmentName departmentCode isActive"
+  );
+
+  return batch;
 };
 
 // ========================================
@@ -197,31 +292,28 @@ export const createAcademicBatch = async (req, res) => {
 
     // Check duplicate batch
     const existingBatch = await AcademicBatch.findOne({
-      department: departmentId,
+      department: department._id,
       batchCode: normalizedBatchCode
     });
 
     if (existingBatch) {
       return res.status(409).json({
         success: false,
-        message: "This batch already exists in this department."
+        message:
+          "This batch already exists in this department."
       });
     }
 
     // Create batch
     const batch = await AcademicBatch.create({
-      department: departmentId,
+      department: department._id,
       batchCode: normalizedBatchCode,
       startYear: Number(startYear),
       endYear: Number(endYear),
       isActive: true
     });
 
-    // Populate department information
-    await batch.populate(
-      "department",
-      "departmentName departmentCode isActive"
-    );
+    await populateBatchDepartment(batch);
 
     return res.status(201).json({
       success: true,
@@ -239,7 +331,7 @@ export const createAcademicBatch = async (req, res) => {
 };
 
 // ========================================
-// 2. GET ALL ACADEMIC BATCHES
+// 2. GET ACADEMIC BATCHES
 // ========================================
 
 export const getAcademicBatches = async (req, res) => {
@@ -251,7 +343,17 @@ export const getAcademicBatches = async (req, res) => {
       isActive
     } = req.query;
 
-    // Department filter
+    // ========================================
+    // CHECK PUBLIC REGISTRATION REQUEST
+    // ========================================
+
+    const isPublicRequest =
+      req.path === "/public/active";
+
+    // ========================================
+    // DEPARTMENT FILTER
+    // ========================================
+
     if (departmentId !== undefined) {
       if (!isValidObjectId(departmentId)) {
         return res.status(400).json({
@@ -263,7 +365,10 @@ export const getAcademicBatches = async (req, res) => {
       filter.department = departmentId;
     }
 
-    // Active status filter
+    // ========================================
+    // ACTIVE STATUS FILTER
+    // ========================================
+
     if (isActive !== undefined) {
       if (!["true", "false"].includes(isActive)) {
         return res.status(400).json({
@@ -274,6 +379,33 @@ export const getAcademicBatches = async (req, res) => {
 
       filter.isActive = isActive === "true";
     }
+
+    // ========================================
+    // PUBLIC REQUEST:
+    // ONLY ACTIVE DEPARTMENT BATCHES
+    // ========================================
+
+    if (isPublicRequest) {
+      filter.isActive = true;
+
+      const activeDepartments = await Department.distinct(
+        "_id",
+        {
+          isActive: true
+        }
+      );
+
+      filter.department = {
+        ...(departmentId
+          ? { $eq: new mongoose.Types.ObjectId(departmentId) }
+          : {}),
+        $in: activeDepartments
+      };
+    }
+
+    // ========================================
+    // FETCH BATCHES
+    // ========================================
 
     const batches = await AcademicBatch.find(filter)
       .populate(
@@ -359,7 +491,6 @@ export const updateAcademicBatch = async (req, res) => {
       });
     }
 
-    // Only these fields can be updated
     const allowedFields = [
       "batchCode",
       "startYear",
@@ -373,7 +504,8 @@ export const updateAcademicBatch = async (req, res) => {
     if (invalidFields.length > 0) {
       return res.status(400).json({
         success: false,
-        message: `These fields cannot be updated: ${invalidFields.join(", ")}`
+        message:
+          `These fields cannot be updated: ${invalidFields.join(", ")}`
       });
     }
 
@@ -386,7 +518,10 @@ export const updateAcademicBatch = async (req, res) => {
       });
     }
 
-    // Calculate updated values
+    // ========================================
+    // CALCULATE UPDATED VALUES
+    // ========================================
+
     const nextStartYear =
       req.body.startYear !== undefined
         ? Number(req.body.startYear)
@@ -402,7 +537,10 @@ export const updateAcademicBatch = async (req, res) => {
         ? req.body.batchCode
         : `${nextStartYear}-${nextEndYear}`;
 
-    // Validate updated information
+    // ========================================
+    // VALIDATE UPDATED INFORMATION
+    // ========================================
+
     const validationError = validateBatch({
       batchCode: nextBatchCode,
       startYear: nextStartYear,
@@ -418,28 +556,37 @@ export const updateAcademicBatch = async (req, res) => {
 
     const normalizedBatchCode = nextBatchCode.trim();
 
-    // Check whether batch identity changed
     const identityChanged =
       normalizedBatchCode !== batch.batchCode ||
       nextStartYear !== batch.startYear ||
       nextEndYear !== batch.endYear;
 
-    // Do not change batch identity if references exist
+    // ========================================
+    // PRESERVE HISTORICAL REFERENCES
+    // ========================================
+
     if (identityChanged) {
-      const referencesExist = await hasBatchReferences(batch);
+      const referencesExist = await hasBatchReferences(
+        batch
+      );
 
       if (referencesExist) {
         return res.status(409).json({
           success: false,
           message:
-            "This batch is already connected to students or courses. Its batch code and years cannot be changed. Create a new batch instead."
+            "This batch is already connected to students, courses, or curriculum. Its batch code and years cannot be changed. Create a new batch instead."
         });
       }
     }
 
-    // Check duplicate batch in same department
+    // ========================================
+    // CHECK DUPLICATE BATCH
+    // ========================================
+
     const duplicateBatch = await AcademicBatch.findOne({
-      _id: { $ne: batch._id },
+      _id: {
+        $ne: batch._id
+      },
       department: batch.department,
       batchCode: normalizedBatchCode
     });
@@ -447,21 +594,22 @@ export const updateAcademicBatch = async (req, res) => {
     if (duplicateBatch) {
       return res.status(409).json({
         success: false,
-        message: "This batch already exists in this department."
+        message:
+          "This batch already exists in this department."
       });
     }
 
-    // Update batch
+    // ========================================
+    // UPDATE BATCH
+    // ========================================
+
     batch.batchCode = normalizedBatchCode;
     batch.startYear = nextStartYear;
     batch.endYear = nextEndYear;
 
     await batch.save();
 
-    await batch.populate(
-      "department",
-      "departmentName departmentCode isActive"
-    );
+    await populateBatchDepartment(batch);
 
     return res.status(200).json({
       success: true,
@@ -503,10 +651,7 @@ export const deactivateAcademicBatch = async (req, res) => {
     }
 
     if (!batch.isActive) {
-      await batch.populate(
-        "department",
-        "departmentName departmentCode isActive"
-      );
+      await populateBatchDepartment(batch);
 
       return res.status(200).json({
         success: true,
@@ -515,14 +660,31 @@ export const deactivateAcademicBatch = async (req, res) => {
       });
     }
 
+    // ========================================
+    // CHECK ACTIVE USAGE
+    // ========================================
+
+    const activeUsageExists = await hasActiveBatchUsage(
+      batch
+    );
+
+    if (activeUsageExists) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "This batch is currently used by active students, courses, or curriculum. Reassign or deactivate those records before deactivating this batch."
+      });
+    }
+
+    // ========================================
+    // SOFT DEACTIVATION
+    // ========================================
+
     batch.isActive = false;
 
     await batch.save();
 
-    await batch.populate(
-      "department",
-      "departmentName departmentCode isActive"
-    );
+    await populateBatchDepartment(batch);
 
     return res.status(200).json({
       success: true,
@@ -577,10 +739,7 @@ export const activateAcademicBatch = async (req, res) => {
     }
 
     if (batch.isActive) {
-      await batch.populate(
-        "department",
-        "departmentName departmentCode isActive"
-      );
+      await populateBatchDepartment(batch);
 
       return res.status(200).json({
         success: true,
@@ -593,10 +752,7 @@ export const activateAcademicBatch = async (req, res) => {
 
     await batch.save();
 
-    await batch.populate(
-      "department",
-      "departmentName departmentCode isActive"
-    );
+    await populateBatchDepartment(batch);
 
     return res.status(200).json({
       success: true,
