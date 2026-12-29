@@ -1,60 +1,83 @@
+
 import mongoose from "mongoose";
+
+// ========================================
+// ATTENDANCE CORRECTION SCHEMA
+// CSTU SMART ATTENDANCE
+// ========================================
 
 const attendanceCorrectionSchema = new mongoose.Schema(
   {
+
     // =====================================
-    // STUDENT
+    // 1. STUDENT
     // =====================================
 
     student: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Student",
-      required: true
+      required: [true, "Student reference is required"]
     },
 
     // =====================================
-    // ATTENDANCE RECORD
+    // 2. ATTENDANCE RECORD
     // =====================================
 
     attendance: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Attendance",
-      required: true
+      required: [true, "Attendance reference is required"]
     },
 
     // =====================================
-    // CORRECTION REASON
+    // 3. CORRECTION REASON
     // =====================================
 
     reason: {
       type: String,
-      required: true,
+      required: [true, "Correction reason is required"],
       trim: true,
-      maxlength: 1000
+      minlength: [5, "Reason must be at least 5 characters"],
+      maxlength: [1000, "Reason cannot exceed 1000 characters"]
     },
 
     // =====================================
-    // REQUESTED ATTENDANCE STATUS
+    // 4. REQUESTED ATTENDANCE STATUS
     // =====================================
 
     requestedStatus: {
       type: String,
-      enum: ["Present", "Absent", "Late"],
-      required: true
+      enum: {
+        values: [
+          "Present",
+          "Absent",
+          "Late"
+        ],
+        message: "Invalid requested attendance status"
+      },
+      required: [true, "Requested status is required"]
     },
 
     // =====================================
-    // REQUEST STATUS
+    // 5. REQUEST STATUS
     // =====================================
 
     status: {
       type: String,
-      enum: ["Pending", "Approved", "Rejected"],
-      default: "Pending"
+      enum: {
+        values: [
+          "Pending",
+          "Approved",
+          "Rejected"
+        ],
+        message: "Invalid correction request status"
+      },
+      default: "Pending",
+      required: true
     },
 
     // =====================================
-    // ADMIN REVIEWER
+    // 6. ADMIN REVIEWER
     // =====================================
 
     reviewedBy: {
@@ -68,9 +91,43 @@ const attendanceCorrectionSchema = new mongoose.Schema(
   }
 );
 
-// =====================================
-// 1. STUDENT CORRECTION HISTORY
-// =====================================
+// ========================================
+// PRE-VALIDATION
+// ========================================
+
+attendanceCorrectionSchema.pre("validate", function () {
+
+  // Normalize reason
+  if (this.reason) {
+    this.reason = this.reason.trim();
+  }
+
+  // Reviewed requests must have a reviewer.
+  if (
+    this.status !== "Pending" &&
+    !this.reviewedBy
+  ) {
+    this.invalidate(
+      "reviewedBy",
+      "A reviewer is required for approved or rejected requests."
+    );
+  }
+
+  // Pending requests should not have a reviewer.
+  if (
+    this.status === "Pending" &&
+    this.reviewedBy
+  ) {
+    this.invalidate(
+      "reviewedBy",
+      "Pending requests cannot have a reviewer."
+    );
+  }
+});
+
+// ========================================
+// INDEX 1: STUDENT CORRECTION HISTORY
+// ========================================
 
 attendanceCorrectionSchema.index(
   {
@@ -82,9 +139,9 @@ attendanceCorrectionSchema.index(
   }
 );
 
-// =====================================
-// 2. ADMIN STATUS FILTERING
-// =====================================
+// ========================================
+// INDEX 2: ADMIN STATUS FILTERING
+// ========================================
 
 attendanceCorrectionSchema.index(
   {
@@ -96,9 +153,9 @@ attendanceCorrectionSchema.index(
   }
 );
 
-// =====================================
-// 3. ATTENDANCE-WISE CORRECTION LOOKUP
-// =====================================
+// ========================================
+// INDEX 3: ATTENDANCE-WISE CORRECTION LOOKUP
+// ========================================
 
 attendanceCorrectionSchema.index(
   {
@@ -109,9 +166,9 @@ attendanceCorrectionSchema.index(
   }
 );
 
-// =====================================
-// 4. REVIEWER HISTORY
-// =====================================
+// ========================================
+// INDEX 4: REVIEWER HISTORY
+// ========================================
 
 attendanceCorrectionSchema.index(
   {
@@ -123,9 +180,33 @@ attendanceCorrectionSchema.index(
   }
 );
 
-// =====================================
-// MODEL
-// =====================================
+// ========================================
+// INDEX 5: PREVENT MULTIPLE PENDING REQUESTS
+// ========================================
+//
+// A student cannot create multiple pending
+// correction requests for the same attendance.
+//
+// Approved and rejected historical requests
+// remain preserved.
+
+attendanceCorrectionSchema.index(
+  {
+    student: 1,
+    attendance: 1
+  },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: "Pending"
+    },
+    name: "unique_pending_student_attendance_correction"
+  }
+);
+
+// ========================================
+// MODEL EXPORT
+// ========================================
 
 const AttendanceCorrection =
   mongoose.models.AttendanceCorrection ||

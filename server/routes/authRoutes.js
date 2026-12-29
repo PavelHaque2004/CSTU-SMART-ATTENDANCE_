@@ -1,8 +1,5 @@
-import express from "express";
 
-// ========================================
-// AUTH CONTROLLERS
-// ========================================
+import express from "express";
 
 import {
   registerStudent,
@@ -15,114 +12,63 @@ import {
   rejectRegistration
 } from "../controllers/authController.js";
 
-
-// ========================================
-// MIDDLEWARE
-// ========================================
-
 import protect from "../middleware/auth.js";
-
 import authorizeRoles from "../middleware/roleAuth.js";
-
-import {
-  loginLimiter,
-  registrationLimiter
-} from "../middleware/rateLimiter.js";
-
 
 const router = express.Router();
 
+// ========================================
+// PUBLIC ROUTES
+// ========================================
 
-// =====================================================
-// PUBLIC AUTH ROUTES
-// =====================================================
+// Student registration
+router.post("/register/student", registerStudent);
 
-// Student Registration
-router.post(
-  "/register",
-  registrationLimiter,
-  registerStudent
-);
+// Teacher registration
+router.post("/register/teacher", registerTeacher);
 
+// Backward compatibility
+router.post("/register", registerStudent);
 
-// Student Registration (Explicit Route)
-router.post(
-  "/register/student",
-  registrationLimiter,
-  registerStudent
-);
+// Login
+router.post("/login", loginUser);
 
+// ========================================
+// AUTHENTICATED ROUTES
+// ========================================
 
-// Teacher Registration
-router.post(
-  "/register/teacher",
-  registrationLimiter,
-  registerTeacher
-);
+router.get("/me", protect, getMe);
 
+// ========================================
+// ADMIN ONLY ROUTES
+// ========================================
 
-// User Login
-router.post(
-  "/login",
-  loginLimiter,
-  loginUser
-);
-
-
-// =====================================================
-// PROTECTED USER ROUTES
-// =====================================================
-
-// Get Logged-in User
 router.get(
-  "/me",
-  protect,
-  getMe
-);
-
-
-// =====================================================
-// ADMIN REGISTRATION MANAGEMENT
-// =====================================================
-
-// Get Pending Registrations
-router.get(
-  "/pending-registrations",
+  "/admin/pending-registrations",
   protect,
   authorizeRoles("admin"),
   getPendingRegistrations
 );
 
-
-// Get Registration History
 router.get(
-  "/registrations",
+  "/admin/registration-history",
   protect,
   authorizeRoles("admin"),
   getRegistrationHistory
 );
 
-
-// Approve Registration
 router.patch(
-  "/approve/:id",
+  "/admin/approve/:id",
   protect,
   authorizeRoles("admin"),
   approveRegistration
 );
 
-
-// Reject Registration
 router.patch(
-  "/reject/:id",
+  "/admin/reject/:id",
   protect,
   authorizeRoles("admin"),
   rejectRegistration
 );
-
-
-// =====================================================
-// EXPORT ROUTER
-// =====================================================
 
 export default router;

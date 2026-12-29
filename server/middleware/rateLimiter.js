@@ -1,55 +1,21 @@
-import rateLimit from "express-rate-limit";
 
 // =====================================
-// GENERAL API RATE LIMITER
+// RATE LIMITER DISABLED
 // =====================================
 
-export const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+// Rate limiting is disabled as requested.
+// All requests will pass through.
 
-  limit: 600,
-
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-
-  message: {
-    success: false,
-    message: "Too many requests. Please try again later."
-  }
-});
+const disabledLimiter = (req, res, next) => {
+  next();
+};
 
 // =====================================
-// LOGIN RATE LIMITER
+// EXPORTS
 // =====================================
 
-export const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+export const apiLimiter = disabledLimiter;
 
-  limit: 10,
+export const loginLimiter = disabledLimiter;
 
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-
-  message: {
-    success: false,
-    message: "Too many login attempts. Please try again after 15 minutes."
-  }
-});
-
-// =====================================
-// REGISTRATION RATE LIMITER
-// =====================================
-
-export const registrationLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-
-  limit: 5,
-
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-
-  message: {
-    success: false,
-    message: "Too many registration attempts. Please try again after one hour."
-  }
-});
+export const registrationLimiter = disabledLimiter;

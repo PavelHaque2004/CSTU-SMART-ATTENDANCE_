@@ -1,4 +1,9 @@
+
 import mongoose from "mongoose";
+
+// ========================================
+// QR ATTENDANCE SCHEMA
+// ========================================
 
 const qrAttendanceSchema = new mongoose.Schema(
   {
@@ -9,7 +14,7 @@ const qrAttendanceSchema = new mongoose.Schema(
     session: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "QRSession",
-      required: true
+      required: [true, "QR session is required"]
     },
 
     // =====================================
@@ -19,7 +24,7 @@ const qrAttendanceSchema = new mongoose.Schema(
     student: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true
+      required: [true, "Student is required"]
     },
 
     // =====================================
@@ -28,8 +33,12 @@ const qrAttendanceSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["Present"],
-      default: "Present"
+      enum: {
+        values: ["Present"],
+        message: "Invalid QR attendance status"
+      },
+      default: "Present",
+      required: true
     },
 
     // =====================================
@@ -38,7 +47,8 @@ const qrAttendanceSchema = new mongoose.Schema(
 
     markedAt: {
       type: Date,
-      default: Date.now
+      default: Date.now,
+      required: true
     },
 
     // =====================================
@@ -47,18 +57,39 @@ const qrAttendanceSchema = new mongoose.Schema(
 
     method: {
       type: String,
-      enum: ["QR"],
-      default: "QR"
+      enum: {
+        values: ["QR"],
+        message: "QR attendance method must be QR"
+      },
+      default: "QR",
+      required: true
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    versionKey: false
   }
 );
 
-// =====================================
-// 1. PREVENT DUPLICATE ATTENDANCE
-// =====================================
+// ========================================
+// PRE-VALIDATION
+// ========================================
+
+qrAttendanceSchema.pre("validate", function () {
+  if (
+    this.markedAt &&
+    Number.isNaN(this.markedAt.getTime())
+  ) {
+    this.invalidate(
+      "markedAt",
+      "Invalid attendance date"
+    );
+  }
+});
+
+// ========================================
+// INDEX 1: PREVENT DUPLICATE ATTENDANCE
+// ========================================
 
 qrAttendanceSchema.index(
   {
@@ -71,9 +102,9 @@ qrAttendanceSchema.index(
   }
 );
 
-// =====================================
-// 2. SESSION-WISE ATTENDANCE
-// =====================================
+// ========================================
+// INDEX 2: SESSION ATTENDANCE HISTORY
+// ========================================
 
 qrAttendanceSchema.index(
   {
@@ -85,9 +116,9 @@ qrAttendanceSchema.index(
   }
 );
 
-// =====================================
-// 3. STUDENT-WISE ATTENDANCE HISTORY
-// =====================================
+// ========================================
+// INDEX 3: STUDENT ATTENDANCE HISTORY
+// ========================================
 
 qrAttendanceSchema.index(
   {
@@ -99,12 +130,15 @@ qrAttendanceSchema.index(
   }
 );
 
-// =====================================
-// MODEL
-// =====================================
+// ========================================
+// MODEL REGISTRATION
+// ========================================
 
 const QRAttendance =
   mongoose.models.QRAttendance ||
-  mongoose.model("QRAttendance", qrAttendanceSchema);
+  mongoose.model(
+    "QRAttendance",
+    qrAttendanceSchema
+  );
 
 export default QRAttendance;

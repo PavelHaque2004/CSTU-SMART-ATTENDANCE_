@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState, useCallback } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 
@@ -83,6 +82,16 @@ const menuItems = [
     name: "Departments",
     path: "/admin/departments",
     icon: Building2
+  },
+  {
+    name: "Curriculum Management",
+    path: "/admin/curricula",
+    icon: FileText
+  },
+  {
+    name: "Academic Batch Management",
+    path: "/admin/academic-batches",
+    icon: GraduationCap
   },
   {
     name: "Courses",
@@ -385,7 +394,6 @@ function AdminDashboard() {
 
         let monthLabel = item.monthName || item.month;
 
-        // Support old API response structure
         if (!monthLabel && item._id?.month && item._id?.year) {
 
           monthLabel = `${item._id.month}/${item._id.year}`;
@@ -501,8 +509,6 @@ function AdminDashboard() {
         36
       );
 
-      // SUMMARY
-
       autoTable(doc, {
 
         startY: 44,
@@ -538,8 +544,6 @@ function AdminDashboard() {
 
       });
 
-      // TODAY
-
       autoTable(doc, {
 
         startY: doc.lastAutoTable.finalY + 10,
@@ -562,8 +566,6 @@ function AdminDashboard() {
         ]
 
       });
-
-      // MONTHLY ATTENDANCE
 
       autoTable(doc, {
 
@@ -592,8 +594,6 @@ function AdminDashboard() {
           : [["No data", "-", "-", "-", "-"]]
 
       });
-
-      // RECENT ATTENDANCE
 
       autoTable(doc, {
 
@@ -664,8 +664,6 @@ function AdminDashboard() {
 
       const workbook = XLSX.utils.book_new();
 
-      // SUMMARY SHEET
-
       const summaryData = [
 
         ["CSTU Smart Attendance - Admin Report"],
@@ -721,8 +719,6 @@ function AdminDashboard() {
         "Summary"
       );
 
-      // MONTHLY ATTENDANCE SHEET
-
       const monthlyData = monthlyAttendance.map((item) => ({
 
         Month: item.month,
@@ -750,8 +746,6 @@ function AdminDashboard() {
         monthlySheet,
         "Monthly Attendance"
       );
-
-      // RECENT ATTENDANCE SHEET
 
       const recentData = recentAttendance.map((record) => ({
 
@@ -862,8 +856,6 @@ function AdminDashboard() {
         }`}
       >
 
-        {/* LOGO */}
-
         <div className="admin-logo">
 
           <CSTULogo />
@@ -926,8 +918,6 @@ function AdminDashboard() {
 
         </nav>
 
-        {/* SIDEBAR BOTTOM */}
-
         <div className="admin-sidebar-bottom">
 
           <div className="admin-profile">
@@ -967,8 +957,6 @@ function AdminDashboard() {
 
       <main className="admin-main">
 
-        {/* TOPBAR */}
-
         <header className="admin-topbar">
 
           <div className="admin-topbar-left">
@@ -995,8 +983,6 @@ function AdminDashboard() {
 
           <div className="admin-topbar-right">
 
-            {/* REFRESH */}
-
             <button
               className="admin-refresh-btn"
               onClick={() => fetchDashboard(true)}
@@ -1014,8 +1000,6 @@ function AdminDashboard() {
 
             </button>
 
-            {/* PDF */}
-
             <button
               className="admin-export-btn pdf"
               onClick={exportPDF}
@@ -1027,8 +1011,6 @@ function AdminDashboard() {
               PDF
 
             </button>
-
-            {/* EXCEL */}
 
             <button
               className="admin-export-btn excel"
@@ -1042,8 +1024,6 @@ function AdminDashboard() {
 
             </button>
 
-            {/* NOTIFICATION */}
-
             <div className="admin-notification">
 
               <NotificationBell />
@@ -1054,11 +1034,7 @@ function AdminDashboard() {
 
         </header>
 
-        {/* CONTENT */}
-
         <div className="admin-content">
-
-          {/* WELCOME */}
 
           <div className="admin-welcome">
 
@@ -1084,8 +1060,6 @@ function AdminDashboard() {
 
           </div>
 
-          {/* ERROR */}
-
           {error && (
 
             <div className="admin-error">
@@ -1103,8 +1077,6 @@ function AdminDashboard() {
             </div>
 
           )}
-
-          {/* STATISTICS */}
 
           <div className="admin-stats-grid">
 
@@ -1146,8 +1118,6 @@ function AdminDashboard() {
 
           </div>
 
-          {/* ATTENDANCE OVERVIEW */}
-
           <div className="admin-section-heading">
 
             <div>
@@ -1161,8 +1131,6 @@ function AdminDashboard() {
           </div>
 
           <div className="admin-attendance-grid">
-
-            {/* PRESENT */}
 
             <div className="admin-attendance-card">
 
@@ -1184,8 +1152,6 @@ function AdminDashboard() {
 
             </div>
 
-            {/* ABSENT */}
-
             <div className="admin-attendance-card">
 
               <div className="attendance-card-icon red">
@@ -1206,8 +1172,6 @@ function AdminDashboard() {
 
             </div>
 
-            {/* LATE */}
-
             <div className="admin-attendance-card">
 
               <div className="attendance-card-icon orange">
@@ -1227,8 +1191,6 @@ function AdminDashboard() {
               </div>
 
             </div>
-
-            {/* ATTENDANCE RATE */}
 
             <div className="admin-attendance-card">
 
@@ -1252,11 +1214,7 @@ function AdminDashboard() {
 
           </div>
 
-          {/* CHART + TODAY */}
-
           <div className="admin-dashboard-middle">
-
-            {/* MONTHLY CHART */}
 
             <div className="admin-panel admin-chart-panel">
 
@@ -1353,8 +1311,6 @@ function AdminDashboard() {
 
             </div>
 
-            {/* TODAY SUMMARY */}
-
             <div className="admin-panel admin-today-panel">
 
               <div className="admin-panel-header">
@@ -1417,8 +1373,6 @@ function AdminDashboard() {
 
           </div>
 
-          {/* LOW ATTENDANCE QUICK ACCESS */}
-
           <div className="admin-low-attendance-panel">
 
             <div className="admin-low-attendance-info">
@@ -1451,8 +1405,6 @@ function AdminDashboard() {
             </button>
 
           </div>
-
-          {/* RECENT ATTENDANCE */}
 
           <div className="admin-panel admin-recent-panel">
 
@@ -1565,8 +1517,6 @@ function AdminDashboard() {
             </div>
 
           </div>
-
-          {/* FOOTER */}
 
           <footer className="admin-footer">
 

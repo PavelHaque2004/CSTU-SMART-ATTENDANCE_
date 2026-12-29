@@ -1,64 +1,51 @@
+
 import mongoose from "mongoose";
 
 const userSchema = new mongoose.Schema(
   {
-    // =====================================
-    // USER NAME
-    // =====================================
-
     name: {
       type: String,
       required: [true, "Name is required"],
       trim: true,
-      maxlength: 100
+      minlength: [2, "Name must be at least 2 characters"],
+      maxlength: [100, "Name cannot exceed 100 characters"]
     },
-
-    // =====================================
-    // EMAIL
-    // =====================================
 
     email: {
       type: String,
       required: [true, "Email is required"],
-      unique: true,
       lowercase: true,
       trim: true,
-      maxlength: 254
+      maxlength: [254, "Email cannot exceed 254 characters"],
+      match: [
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+        "Please provide a valid email address"
+      ]
     },
-
-    // =====================================
-    // PASSWORD
-    // =====================================
 
     password: {
       type: String,
       required: [true, "Password is required"],
+      minlength: [8, "Password must be at least 8 characters"],
+      maxlength: [72, "Password cannot exceed 72 characters"],
       select: false
     },
-
-    // =====================================
-    // USER ROLE
-    // =====================================
 
     role: {
       type: String,
       enum: ["admin", "teacher", "student"],
-      required: [true, "User role is required"]
+      required: [true, "User role is required"],
+      lowercase: true,
+      trim: true
     },
-
-    // =====================================
-    // REGISTRATION APPROVAL
-    // =====================================
 
     verificationStatus: {
       type: String,
       enum: ["pending", "approved", "rejected"],
-      default: "pending"
+      default: "pending",
+      lowercase: true,
+      trim: true
     },
-
-    // =====================================
-    // ACCOUNT STATUS
-    // =====================================
 
     isActive: {
       type: Boolean,
@@ -66,56 +53,43 @@ const userSchema = new mongoose.Schema(
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    versionKey: false
   }
 );
 
-// =====================================
-// 1. ROLE-BASED USER LOOKUP
-// =====================================
-
+// Unique email index
 userSchema.index(
+  { email: 1 },
   {
-    role: 1,
-    isActive: 1
-  },
+    unique: true,
+    name: "unique_user_email"
+  }
+);
+
+// Role + account status
+userSchema.index(
+  { role: 1, isActive: 1 },
   {
     name: "user_role_active_lookup"
   }
 );
 
-// =====================================
-// 2. REGISTRATION APPROVAL LOOKUP
-// =====================================
-
+// Registration approval
 userSchema.index(
-  {
-    verificationStatus: 1,
-    createdAt: -1
-  },
+  { verificationStatus: 1, createdAt: -1 },
   {
     name: "user_registration_approval"
   }
 );
 
-// =====================================
-// 3. ROLE + APPROVAL FILTERING
-// =====================================
-
+// Registration history
 userSchema.index(
-  {
-    role: 1,
-    verificationStatus: 1,
-    createdAt: -1
-  },
+  { role: 1, verificationStatus: 1, createdAt: -1 },
   {
     name: "user_role_verification_history"
   }
 );
-
-// =====================================
-// MODEL
-// =====================================
 
 const User =
   mongoose.models.User ||

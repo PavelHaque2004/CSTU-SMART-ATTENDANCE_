@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 import Student from "../models/Student.js";
@@ -10,17 +11,20 @@ import Enrollment from "../models/Enrollment.js";
 
 const autoEnrollStudent = async (studentId) => {
   try {
-    // ========================================
+    // =====================================
     // 1. VALIDATE STUDENT ID
-    // ========================================
+    // =====================================
 
-    if (!mongoose.Types.ObjectId.isValid(studentId)) {
+    if (
+      !studentId ||
+      !mongoose.isValidObjectId(studentId)
+    ) {
       throw new Error("Invalid Student ID");
     }
 
-    // ========================================
+    // =====================================
     // 2. FIND STUDENT
-    // ========================================
+    // =====================================
 
     const student = await Student.findById(studentId);
 
@@ -28,61 +32,90 @@ const autoEnrollStudent = async (studentId) => {
       throw new Error("Student profile not found");
     }
 
-    // ========================================
-    // 3. VALIDATE ACADEMIC INFORMATION
-    // ========================================
+    // =====================================
+    // 3. GET CURRENT ACADEMIC INFORMATION
+    // =====================================
 
-    if (
-      !student.department ||
-      !student.batch ||
-      !student.session ||
-      !student.semester
-    ) {
+    const studentDepartment = String(
+      student.department || ""
+    ).trim().toUpperCase();
+
+    // Current Batch determines course eligibility.
+    // Original Admission Session is preserved.
+
+    const currentBatch = String(
+      student.currentBatch || student.batch || ""
+    ).trim();
+
+    const admissionSession = String(
+      student.admissionSession || student.session || ""
+    ).trim();
+
+    if (!studentDepartment) {
+      throw new Error("Student department is missing");
+    }
+
+    if (!currentBatch) {
+      throw new Error("Student current batch is missing");
+    }
+
+    if (!admissionSession) {
+      throw new Error("Original admission session is missing");
+    }
+
+    // =====================================
+    // 4. VALIDATE ACADEMIC STATUS
+    // =====================================
+
+    const academicStatus =
+      student.academicStatus || "Active";
+
+    const allowedStatuses = [
+      "Active",
+      "Repeating",
+      "Rejoining"
+    ];
+
+    if (!allowedStatuses.includes(academicStatus)) {
       throw new Error(
-        "Student academic information is incomplete"
+        "Dropped out or inactive students cannot be automatically enrolled"
       );
     }
 
-    const studentDepartment = String(
-      student.department
-    ).trim().toUpperCase();
+    // =====================================
+    // 5. EXTRACT SEMESTER NUMBER
+    // =====================================
 
-    // ========================================
-    // 4. EXTRACT SEMESTER NUMBER
-    // ========================================
+    const semesterMatch = String(
+      student.semester || ""
+    ).match(/^([1-8])(?:st|nd|rd|th) Semester$/);
 
-    const semesterNumber = Number(
-      String(student.semester).match(/^\d+/)?.[0]
-    );
-
-    if (
-      !Number.isInteger(semesterNumber) ||
-      semesterNumber < 1 ||
-      semesterNumber > 8
-    ) {
+    if (!semesterMatch) {
       throw new Error("Invalid student semester");
     }
 
-    // ========================================
-    // 5. CALCULATE ACADEMIC YEAR
-    // ========================================
+    const semesterNumber = Number(semesterMatch[1]);
+
+    // =====================================
+    // 6. CALCULATE ACADEMIC YEAR
+    // =====================================
 
     const academicYear = Math.ceil(
       semesterNumber / 2
     );
 
-    // ========================================
-    // 6. DETERMINE COURSE SEMESTER
-    // ========================================
+    // =====================================
+    // 7. DETERMINE COURSE SEMESTER
+    // =====================================
 
     const courseSemester =
       semesterNumber % 2 === 0
         ? "2nd Semester"
         : "1st Semester";
 
-    // ========================================
-    // 7. VALIDATE STORED ACADEMIC YEAR
-    // ========================================
+    // =====================================
+    // 8. VALIDATE STORED ACADEMIC YEAR
+    // =====================================
 
     if (
       student.year !== undefined &&
@@ -94,14 +127,34 @@ const autoEnrollStudent = async (studentId) => {
       );
     }
 
-    // ========================================
-    // 8. FIND MATCHING COURSES
-    // ========================================
+    // =====================================
+    // 9. VALIDATE ACADEMIC SEMESTER
+    // =====================================
+
+    if (
+      student.academicSemester &&
+      student.academicSemester !== courseSemester
+    ) {
+      throw new Error(
+        "Student academic semester does not match the selected semester"
+      );
+    }
+
+    // =====================================
+    // 10. FIND MATCHING COURSES
+    // =====================================
+    //
+    // Course eligibility:
+    // Department + Current Batch + Year + Semester
+    //
+    // Admission Session is NOT used.
+    //
+    // Historical enrollment records are NOT deleted
+    // or automatically deactivated.
 
     const courseFilter = {
       targetDepartments: studentDepartment,
-      batch: student.batch,
-      session: student.session,
+      batch: currentBatch,
       year: academicYear,
       semester: courseSemester,
       isActive: true
@@ -113,28 +166,67 @@ const autoEnrollStudent = async (studentId) => {
       )
       .lean();
 
-    // ========================================
-    // 9. CHECK COURSE AVAILABILITY
-    // ========================================
+    // =====================================
+    // 11. HANDLE NO MATCHING COURSES
+    // =====================================
 
     if (!courses.length) {
-      throw new Error(
-        `No active courses found for ${student.semester}. Check targetDepartments, batch, session and course catalog in MongoDB.`
-      );
+      return {
+        success: true,
+
+        studentId: student._id,
+
+        department: studentDepartment,
+
+        admissionSession,
+
+        currentBatch,
+
+        studentSemester: student.semester,
+
+        academicYear,
+
+        courseSemester,
+
+        matchedCourses: 0,
+
+        newEnrollmentCount: 0,
+
+        enrolledCount: 0,
+
+        reactivatedCount: 0,
+
+        alreadyActiveCount: 0,
+
+        totalActiveCourses: 0,
+
+        deactivatedCount: 0,
+
+        courses: [],
+
+        warning:
+          "No active courses matched the student's current academic information."
+      };
     }
+
+    // =====================================
+    // 12. GET COURSE IDS
+    // =====================================
 
     const courseIds = courses.map(
       (course) => course._id
     );
 
-    // ========================================
-    // 10. FIND EXISTING ENROLLMENTS
-    // ========================================
+    // =====================================
+    // 13. FIND EXISTING ENROLLMENTS
+    // =====================================
 
     const existingEnrollments = await Enrollment.find({
       student: student._id,
       course: { $in: courseIds }
-    }).select("course isActive");
+    })
+      .select("course isActive")
+      .lean();
 
     const existingEnrollmentMap = new Map();
 
@@ -145,9 +237,9 @@ const autoEnrollStudent = async (studentId) => {
       );
     });
 
-    // ========================================
-    // 11. CALCULATE NEW / REACTIVATED COURSES
-    // ========================================
+    // =====================================
+    // 14. CALCULATE ENROLLMENT COUNTS
+    // =====================================
 
     let newEnrollmentCount = 0;
     let reactivatedCount = 0;
@@ -167,9 +259,16 @@ const autoEnrollStudent = async (studentId) => {
       }
     });
 
-    // ========================================
-    // 12. CREATE OR REACTIVATE ENROLLMENTS
-    // ========================================
+    // =====================================
+    // 15. CREATE OR REACTIVATE ENROLLMENTS
+    // =====================================
+    //
+    // Unique index:
+    // { student, course }
+    //
+    // Existing enrollment is reactivated.
+    // New enrollment is inserted.
+    // Historical enrollment is never deleted.
 
     const operations = courses.map((course) => ({
       updateOne: {
@@ -199,47 +298,9 @@ const autoEnrollStudent = async (studentId) => {
       }
     );
 
-    // ========================================
-    // 13. FIND OLD CURRICULUM COURSES
-    // ========================================
-
-    // Only manage courses belonging to this student's
-    // department, batch and session.
-
-    const curriculumCourses = await Course.find({
-      targetDepartments: studentDepartment,
-      batch: student.batch,
-      session: student.session
-    }).distinct("_id");
-
-    // ========================================
-    // 14. DEACTIVATE OLD SEMESTER ENROLLMENTS
-    // ========================================
-
-    // Preserve old Enrollment documents and Attendance history.
-    // Do not deactivate courses outside this curriculum.
-
-    const deactivationResult = await Enrollment.updateMany(
-      {
-        student: student._id,
-        isActive: true,
-
-        course: {
-          $in: curriculumCourses,
-          $nin: courseIds
-        }
-      },
-
-      {
-        $set: {
-          isActive: false
-        }
-      }
-    );
-
-    // ========================================
-    // 15. RETURN RESULT
-    // ========================================
+    // =====================================
+    // 16. RETURN RESULT
+    // =====================================
 
     return {
       success: true,
@@ -247,6 +308,10 @@ const autoEnrollStudent = async (studentId) => {
       studentId: student._id,
 
       department: studentDepartment,
+
+      admissionSession,
+
+      currentBatch,
 
       studentSemester: student.semester,
 
@@ -258,14 +323,17 @@ const autoEnrollStudent = async (studentId) => {
 
       newEnrollmentCount,
 
+      // Compatibility with older controllers
+      enrolledCount: newEnrollmentCount,
+
       reactivatedCount,
 
       alreadyActiveCount,
 
       totalActiveCourses: courses.length,
 
-      deactivatedCount:
-        deactivationResult.modifiedCount || 0,
+      // No old enrollment is deactivated here.
+      deactivatedCount: 0,
 
       message:
         "Automatic course enrollment completed successfully",

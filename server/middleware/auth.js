@@ -1,8 +1,14 @@
+
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import User from "../models/User.js";
 
+// ========================================
+// AUTHENTICATION MIDDLEWARE
+// ========================================
+
 const protect = async (req, res, next) => {
+
   try {
 
     // =====================================
@@ -11,17 +17,22 @@ const protect = async (req, res, next) => {
 
     const JWT_SECRET = process.env.JWT_SECRET;
 
-    if (!JWT_SECRET || JWT_SECRET.length < 32) {
+    if (
+      typeof JWT_SECRET !== "string" ||
+      JWT_SECRET.trim().length < 32
+    ) {
 
       console.error(
         "JWT_SECRET is missing or too weak."
       );
 
-      return res.status(500).json({
-        success: false,
-        message: "Server authentication configuration error"
-      });
+      const error = new Error(
+        "Server authentication configuration error."
+      );
 
+      error.statusCode = 500;
+
+      return next(error);
     }
 
     // =====================================
@@ -30,24 +41,26 @@ const protect = async (req, res, next) => {
 
     const authHeader = req.headers.authorization;
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    if (
+      typeof authHeader !== "string" ||
+      !authHeader.startsWith("Bearer ")
+    ) {
 
       return res.status(401).json({
         success: false,
         message: "Authentication required. Please login."
       });
-
     }
 
-    const token = authHeader.substring(7).trim();
+    // Extract token
+    const token = authHeader.slice(7).trim();
 
     if (!token) {
 
       return res.status(401).json({
         success: false,
-        message: "Authentication token is missing"
+        message: "Authentication token is missing."
       });
-
     }
 
     // =====================================
@@ -74,31 +87,38 @@ const protect = async (req, res, next) => {
           success: false,
           message: "Session expired. Please login again."
         });
+      }
 
+      if (error.name === "NotBeforeError") {
+
+        return res.status(401).json({
+          success: false,
+          message: "Authentication token is not active yet."
+        });
       }
 
       return res.status(401).json({
         success: false,
-        message: "Invalid authentication token"
+        message: "Invalid authentication token."
       });
-
     }
 
     // =====================================
-    // 4. VALIDATE TOKEN USER ID
+    // 4. VALIDATE TOKEN PAYLOAD
     // =====================================
 
     if (
       !decoded ||
-      !decoded.id ||
+      typeof decoded !== "object" ||
+      typeof decoded.id !== "string" ||
+      !/^[0-9a-fA-F]{24}$/.test(decoded.id) ||
       !mongoose.Types.ObjectId.isValid(decoded.id)
     ) {
 
       return res.status(401).json({
         success: false,
-        message: "Invalid authentication credentials"
+        message: "Invalid authentication credentials."
       });
-
     }
 
     // =====================================
@@ -115,7 +135,6 @@ const protect = async (req, res, next) => {
         success: false,
         message: "User account not found. Please login again."
       });
-
     }
 
     // =====================================
@@ -128,11 +147,10 @@ const protect = async (req, res, next) => {
         success: false,
         message: "Your account is inactive. Contact Admin."
       });
-
     }
 
     // =====================================
-    // 7. CHECK USER ROLE
+    // 7. VALIDATE USER ROLE
     // =====================================
 
     const allowedRoles = [
@@ -145,31 +163,28 @@ const protect = async (req, res, next) => {
 
       return res.status(403).json({
         success: false,
-        message: "Invalid user role"
+        message: "Invalid user role."
       });
-
     }
 
     // =====================================
-    // 8. CHECK ADMIN APPROVAL
+    // 8. CHECK REGISTRATION APPROVAL
     // =====================================
 
     if (user.role !== "admin") {
 
       if (user.verificationStatus !== "approved") {
 
+        const message =
+          user.verificationStatus === "rejected"
+            ? "Your registration has been rejected. Contact Admin."
+            : "Your account is waiting for Admin approval.";
+
         return res.status(403).json({
           success: false,
-
-          message:
-            user.verificationStatus === "rejected"
-              ? "Your registration has been rejected. Contact Admin."
-              : "Your account is waiting for Admin approval."
-
+          message
         });
-
       }
-
     }
 
     // =====================================
@@ -186,17 +201,18 @@ const protect = async (req, res, next) => {
 
   } catch (error) {
 
+    // Pass unexpected errors to global error handler
     console.error(
       "Authentication Middleware Error:",
-      error
+      error.message
     );
 
-    return res.status(500).json({
-      success: false,
-      message: "Internal authentication error"
-    });
-
+    return next(error);
   }
 };
+
+// ========================================
+// EXPORT
+// ========================================
 
 export default protect;

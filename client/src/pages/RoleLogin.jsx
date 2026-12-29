@@ -12,8 +12,34 @@ import CSTULogo from "../components/CSTULogo";
 
 import "./RoleLogin.css";
 
+// ========================================
+// API CONFIGURATION
+// ========================================
+
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  "https://cstu-smart-attendance.onrender.com/api";
+
+// ========================================
+// ROLE DASHBOARD
+// ========================================
+
+const ROLE_ROUTES = {
+  admin: "/admin",
+  teacher: "/teacher",
+  student: "/student"
+};
+
+// ========================================
+// ROLE LOGIN COMPONENT
+// ========================================
+
 function RoleLogin() {
   const navigate = useNavigate();
+
+  // ========================================
+  // FORM STATE
+  // ========================================
 
   const [form, setForm] = useState({
     email: "",
@@ -23,82 +49,191 @@ function RoleLogin() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // =====================================
+  // ========================================
   // HANDLE INPUT CHANGE
-  // =====================================
+  // ========================================
 
   const handleChange = (e) => {
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value
-    });
+    const { name, value } = e.target;
+
+    setForm((previousForm) => ({
+      ...previousForm,
+      [name]: value
+    }));
+
+    if (error) {
+      setError("");
+    }
   };
 
-  // =====================================
+  // ========================================
   // HANDLE LOGIN
-  // =====================================
+  // ========================================
 
   const handleLogin = async (e) => {
     e.preventDefault();
+
+    if (loading) return;
 
     try {
       setLoading(true);
       setError("");
 
-      const response = await axios.post(
-        "https://cstu-smart-attendance.onrender.com/api/auth/login",
-        form
-      );
+      // ========================================
+      // INPUT VALIDATION
+      // ========================================
 
-      const { token, user } = response.data;
+      const email = form.email.trim().toLowerCase();
+      const password = form.password;
 
-      localStorage.setItem("token", token);
-      localStorage.setItem("user", JSON.stringify(user));
-
-      // ROLE BASED NAVIGATION
-
-      if (user.role === "admin") {
-        navigate("/admin");
-
-      } else if (user.role === "teacher") {
-        navigate("/teacher");
-
-      } else if (user.role === "student") {
-        navigate("/student");
-
-      } else {
-        setError("Unknown user role");
+      if (!email || !password) {
+        setError("Please enter your email and password.");
+        return;
       }
 
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Login failed. Please check your credentials."
+      // ========================================
+      // API REQUEST
+      // ========================================
+
+      const response = await axios.post(
+        `${API_BASE_URL}/auth/login`,
+        {
+          email,
+          password
+        },
+        {
+          headers: {
+            "Content-Type": "application/json"
+          },
+          timeout: 30000
+        }
       );
+
+      // ========================================
+      // RESPONSE VALIDATION
+      // ========================================
+
+      const { token, user } = response.data || {};
+
+      if (!token || !user || typeof user !== "object") {
+        throw new Error(
+          "Invalid login response from server."
+        );
+      }
+
+      // ========================================
+      // ROLE VALIDATION
+      // ========================================
+
+      const dashboard = ROLE_ROUTES[user.role];
+
+      if (!dashboard) {
+        throw new Error(
+          "Your account has an invalid user role."
+        );
+      }
+
+      // ========================================
+      // USER STATUS VALIDATION
+      // ========================================
+
+      if (user.isActive === false) {
+        throw new Error(
+          "Your account is inactive. Please contact the administrator."
+        );
+      }
+
+      if (
+        user.role !== "admin" &&
+        user.verificationStatus &&
+        user.verificationStatus !== "approved"
+      ) {
+        throw new Error(
+          "Your account is waiting for administrator approval."
+        );
+      }
+
+      // ========================================
+      // SAVE AUTHENTICATION DATA
+      // ========================================
+
+      localStorage.setItem("token", token);
+
+      localStorage.setItem(
+        "user",
+        JSON.stringify(user)
+      );
+
+      // ========================================
+      // ROLE BASED NAVIGATION
+      // ========================================
+
+      navigate(dashboard, {
+        replace: true
+      });
+
+    } catch (err) {
+      console.error(
+        "Login Error:",
+        err.response?.data || err.message
+      );
+
+      // ========================================
+      // ERROR MESSAGE
+      // ========================================
+
+      let errorMessage =
+        "Login failed. Please check your credentials.";
+
+      if (err.response) {
+        errorMessage =
+          err.response.data?.message ||
+          err.response.data?.error ||
+          errorMessage;
+
+      } else if (err.code === "ECONNABORTED") {
+        errorMessage =
+          "Request timeout. Please try again.";
+
+      } else if (err.message === "Network Error") {
+        errorMessage =
+          "Unable to connect to server. Please check your internet connection.";
+
+      } else if (err.message) {
+        errorMessage = err.message;
+      }
+
+      setError(errorMessage);
 
     } finally {
       setLoading(false);
     }
   };
 
-  // =====================================
+  // ========================================
   // LOGIN PAGE UI
-  // =====================================
+  // ========================================
 
   return (
     <div className="role-login-page">
 
       <div className="role-login-card">
 
-        {/* OFFICIAL CSTU LOGO */}
+        {/* ========================================
+            CSTU BRANDING
+        ======================================== */}
 
         <div className="role-login-brand">
 
           <div className="role-login-logo-wrapper">
+
             <CSTULogo className="role-login-logo" />
+
           </div>
 
-          <h1>CSTU Smart Attendance</h1>
+          <h1>
+            CSTU Smart Attendance
+          </h1>
 
           <p className="role-login-university">
             Chandpur Science and Technology University
@@ -112,15 +247,23 @@ function RoleLogin() {
 
         </div>
 
-        {/* ERROR MESSAGE */}
+        {/* ========================================
+            ERROR MESSAGE
+        ======================================== */}
 
         {error && (
-          <div className="role-login-error">
+          <div
+            className="role-login-error"
+            role="alert"
+            aria-live="polite"
+          >
             {error}
           </div>
         )}
 
-        {/* LOGIN FORM */}
+        {/* ========================================
+            LOGIN FORM
+        ======================================== */}
 
         <form onSubmit={handleLogin}>
 
@@ -138,6 +281,7 @@ function RoleLogin() {
               onChange={handleChange}
               autoComplete="username"
               required
+              disabled={loading}
             />
 
           </div>
@@ -156,6 +300,7 @@ function RoleLogin() {
               onChange={handleChange}
               autoComplete="current-password"
               required
+              disabled={loading}
             />
 
           </div>
@@ -175,11 +320,15 @@ function RoleLogin() {
 
         </form>
 
-        {/* REGISTRATION LINK */}
+        {/* ========================================
+            REGISTRATION LINK
+        ======================================== */}
 
         <div className="role-login-register">
 
-          <span>Don't have an account?</span>
+          <span>
+            Don't have an account?
+          </span>
 
           <Link to="/register">
             Register Now
@@ -187,7 +336,9 @@ function RoleLogin() {
 
         </div>
 
-        {/* FOOTER */}
+        {/* ========================================
+            FOOTER
+        ======================================== */}
 
         <div className="role-login-footer">
 

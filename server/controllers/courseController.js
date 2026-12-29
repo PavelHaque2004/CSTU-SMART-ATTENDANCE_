@@ -2,6 +2,11 @@ import mongoose from "mongoose";
 
 import Course from "../models/Course.js";
 import Teacher from "../models/Teacher.js";
+import Curriculum from "../models/Curriculum.js";
+import AcademicBatch from "../models/AcademicBatch.js";
+import Department from "../models/Department.js";
+import Enrollment from "../models/Enrollment.js";
+import ClassSession from "../models/ClassSession.js";
 
 import courseCatalog from "../data/cstuCourseCatalog.js";
 
@@ -10,24 +15,29 @@ import courseCatalog from "../data/cstuCourseCatalog.js";
 // ========================================
 
 const isValidObjectId = (id) =>
+  typeof id === "string" &&
+  /^[a-fA-F0-9]{24}$/.test(id) &&
   mongoose.Types.ObjectId.isValid(id);
 
 const escapeRegex = (value) =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const getPagination = (query) => {
-  const page = Math.max(1, parseInt(query.page, 10) || 1);
+const normalizeDepartment = (value) =>
+  String(value || "").trim().toUpperCase();
 
-  const limit = Math.min(
-    100,
-    Math.max(1, parseInt(query.limit, 10) || 20)
-  );
+const normalizeDepartments = (departments) => {
+  if (!Array.isArray(departments)) {
+    return [];
+  }
 
-  return {
-    page,
-    limit,
-    skip: (page - 1) * limit
-  };
+  return [
+    ...new Set(
+      departments
+        .filter(Boolean)
+        .map(normalizeDepartment)
+        .filter(Boolean)
+    )
+  ];
 };
 
 const normalizeSemester = (semester) => {
@@ -36,39 +46,75 @@ const normalizeSemester = (semester) => {
   }
 
   const value = String(semester).trim();
-
-  const match = value.match(/(\d+)/);
+  const match = value.match(/^(\d+)/);
 
   if (!match) return value;
 
   const number = Number(match[1]);
 
-  const suffix = {
-    1: "st",
-    2: "nd",
-    3: "rd"
-  }[number] || "th";
+  if (number === 1) return "1st Semester";
+  if (number === 2) return "2nd Semester";
 
-  return `${number}${suffix} Semester`;
+  return value;
 };
 
-const handleDuplicateError = (error, res) => {
+const getPagination = (query) => {
+  const requestedPage = Number.parseInt(query.page, 10);
+  const requestedLimit = Number.parseInt(query.limit, 10);
+
+  const page =
+    Number.isInteger(requestedPage) && requestedPage > 0
+      ? requestedPage
+      : 1;
+
+  const limit =
+    Number.isInteger(requestedLimit) && requestedLimit > 0
+      ? Math.min(100, requestedLimit)
+      : 20;
+
+  return {
+    page,
+    limit,
+    skip: (page - 1) * limit
+  };
+};
+
+const catalogIsValid = () =>
+  Array.isArray(courseCatalog);
+
+const handleServerError = (error, res, fallbackMessage) => {
+  console.error(fallbackMessage, error);
+
   if (error.code === 11000) {
     return res.status(409).json({
       success: false,
-      message: "This course already exists for this batch and semester."
+      message:
+        "This course already exists for this batch and semester."
     });
   }
 
-  return null;
-};
+  if (error.name === "ValidationError") {
+    return res.status(400).json({
+      success: false,
+      message: error.message
+    });
+  }
 
-const catalogIsValid = () => {
-  return Array.isArray(courseCatalog);
+  if (error.name === "CastError") {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid data format."
+    });
+  }
+
+  return res.status(500).json({
+    success: false,
+    message: fallbackMessage
+  });
 };
 
 // ========================================
-// FIND COURSE IN OFFICIAL CATALOG
+// FIND COURSE IN OFFICIAL ICT CATALOG
 // ========================================
 
 const findCatalogCourse = ({
@@ -83,52 +129,18 @@ const findCatalogCourse = ({
     .toUpperCase();
 
   return courseCatalog.find((course) => {
-    const codeMatches =
-      String(course.courseCode || "").trim().toUpperCase() ===
-      normalizedCode;
-
-    const yearMatches =
-      Number(course.year) === Number(year);
-
-    const semesterMatches =
-      normalizeSemester(course.semester) ===
-      normalizeSemester(semester);
-
     return (
-      codeMatches &&
-      yearMatches &&
-      semesterMatches
+      String(course.courseCode || "").trim().toUpperCase() ===
+        normalizedCode &&
+      Number(course.year) === Number(year) &&
+      normalizeSemester(course.semester) ===
+        normalizeSemester(semester)
     );
   });
 };
 
 // ========================================
-// VALIDATE TEACHER
-// ========================================
-
-const validateTeacher = async (teacher) => {
-  if (!teacher) return null;
-
-  if (!isValidObjectId(teacher)) {
-    return "Invalid teacher ID";
-  }
-
-  const exists = await Teacher.findOne({
-    _id: teacher,
-    isActive: true
-  })
-    .select("_id")
-    .lean();
-
-  if (!exists) {
-    return "Active teacher not found";
-  }
-
-  return null;
-};
-
-// ========================================
-// VALIDATE COURSE FIELDS
+// VALIDATE BASIC COURSE FIELDS
 // ========================================
 
 const validateCourseFields = (data) => {
@@ -139,7 +151,8 @@ const validateCourseFields = (data) => {
     "year",
     "semester",
     "batch",
-    "session"
+    "session",
+    "credit"
   ];
 
   for (const field of requiredFields) {
@@ -148,7 +161,7 @@ const validateCourseFields = (data) => {
       data[field] === null ||
       String(data[field]).trim() === ""
     ) {
-      return `${field} is required`;
+      return `${field} is required.`;
     }
   }
 
@@ -157,17 +170,400 @@ const validateCourseFields = (data) => {
     Number(data.year) < 1 ||
     Number(data.year) > 4
   ) {
-    return "Invalid academic year";
+    return "Academic year must be between 1 and 4.";
+  }
+
+  const normalizedSemester = normalizeSemester(data.semester);
+
+  if (
+    !["1st Semester", "2nd Semester"].includes(
+      normalizedSemester
+    )
+  ) {
+    return "Invalid course semester.";
   }
 
   if (
     !Number.isFinite(Number(data.credit)) ||
-    Number(data.credit) <= 0
+    Number(data.credit) < 0.5 ||
+    Number(data.credit) > 10
   ) {
-    return "Invalid course credit";
+    return "Course credit must be between 0.5 and 10.";
+  }
+
+  if (
+    data.contactHours !== undefined &&
+    (
+      !Number.isFinite(Number(data.contactHours)) ||
+      Number(data.contactHours) < 0
+    )
+  ) {
+    return "Invalid contact hours.";
+  }
+
+  if (!/^\d{4}-\d{4}$/.test(String(data.batch).trim())) {
+    return "Batch must follow YYYY-YYYY format.";
+  }
+
+  const [startYear, endYear] = String(data.batch)
+    .trim()
+    .split("-")
+    .map(Number);
+
+  if (
+    startYear < 2000 ||
+    startYear > 2100 ||
+    endYear !== startYear + 1
+  ) {
+    return "Invalid academic batch.";
+  }
+
+  if (
+    data.targetDepartments !== undefined &&
+    !Array.isArray(data.targetDepartments)
+  ) {
+    return "Target departments must be an array.";
   }
 
   return null;
+};
+
+// ========================================
+// VALIDATE ACTIVE DEPARTMENT
+// ========================================
+
+const findActiveDepartment = async (departmentCode) => {
+  return Department.findOne({
+    departmentCode: normalizeDepartment(departmentCode),
+    isActive: true
+  }).select("_id departmentCode departmentName isActive");
+};
+
+// ========================================
+// VALIDATE ALL TARGET DEPARTMENTS
+// ========================================
+
+const validateTargetDepartments = async ({
+  department,
+  targetDepartments,
+  batch
+}) => {
+  const primaryDepartment =
+    normalizeDepartment(department);
+
+  const targets = normalizeDepartments(targetDepartments);
+
+  if (!primaryDepartment) {
+    return {
+      valid: false,
+      message: "Course department is required."
+    };
+  }
+
+  if (!targets.length) {
+    return {
+      valid: false,
+      message: "At least one target department is required."
+    };
+  }
+
+  if (!targets.includes(primaryDepartment)) {
+    return {
+      valid: false,
+      message:
+        "Course department must be included in target departments."
+    };
+  }
+
+  // Find all active target departments
+  const departments = await Department.find({
+    departmentCode: {
+      $in: targets
+    },
+    isActive: true
+  })
+    .select("_id departmentCode departmentName")
+    .lean();
+
+  const activeCodes = new Set(
+    departments.map((item) => item.departmentCode)
+  );
+
+  const inactiveDepartments = targets.filter(
+    (code) => !activeCodes.has(code)
+  );
+
+  if (inactiveDepartments.length) {
+    return {
+      valid: false,
+      message:
+        `These departments are missing or inactive: ${inactiveDepartments.join(", ")}`
+    };
+  }
+
+  // Every target department must have this active batch
+  const batchChecks = await Promise.all(
+    departments.map((departmentItem) =>
+      AcademicBatch.exists({
+        department: departmentItem._id,
+        batchCode: String(batch).trim(),
+        isActive: true
+      })
+    )
+  );
+
+  if (batchChecks.some((exists) => !exists)) {
+    return {
+      valid: false,
+      message:
+        "The selected batch must be active for every target department."
+    };
+  }
+
+  return {
+    valid: true,
+    departments
+  };
+};
+
+// ========================================
+// VALIDATE CURRICULUM
+// ========================================
+
+const validateCurriculum = async ({
+  curriculumId,
+  batch,
+  year
+}) => {
+  if (!curriculumId) {
+    return {
+      valid: true,
+      curriculum: null
+    };
+  }
+
+  if (!isValidObjectId(String(curriculumId))) {
+    return {
+      valid: false,
+      message: "Invalid curriculum ID."
+    };
+  }
+
+  const curriculum = await Curriculum.findOne({
+    _id: curriculumId,
+    isActive: true
+  }).populate(
+    "department",
+    "departmentCode departmentName isActive"
+  );
+
+  if (!curriculum) {
+    return {
+      valid: false,
+      message: "Active curriculum not found."
+    };
+  }
+
+  if (
+    !curriculum.department ||
+    !curriculum.department.isActive
+  ) {
+    return {
+      valid: false,
+      message: "Curriculum department is inactive."
+    };
+  }
+
+  const effectiveBatchYear = Number(
+    String(curriculum.effectiveFromBatch).split("-")[0]
+  );
+
+  const selectedBatchYear = Number(
+    String(batch).split("-")[0]
+  );
+
+  if (
+    !Number.isFinite(effectiveBatchYear) ||
+    !Number.isFinite(selectedBatchYear)
+  ) {
+    return {
+      valid: false,
+      message: "Invalid curriculum or selected batch."
+    };
+  }
+
+  if (selectedBatchYear < effectiveBatchYear) {
+    return {
+      valid: false,
+      message:
+        "This curriculum is not applicable to the selected batch."
+    };
+  }
+
+  const batchExists = await AcademicBatch.exists({
+    department: curriculum.department._id,
+    batchCode: String(batch).trim(),
+    isActive: true
+  });
+
+  if (!batchExists) {
+    return {
+      valid: false,
+      message:
+        "Selected batch does not belong to the curriculum department."
+    };
+  }
+
+  return {
+    valid: true,
+    curriculum,
+    departmentCode: curriculum.department.departmentCode
+  };
+};
+
+// ========================================
+// VALIDATE TEACHER
+// ========================================
+
+const validateTeacher = async ({
+  teacherId,
+  targetDepartments
+}) => {
+  if (!teacherId) {
+    return {
+      valid: true,
+      teacher: null
+    };
+  }
+
+  if (!isValidObjectId(String(teacherId))) {
+    return {
+      valid: false,
+      message: "Invalid teacher ID."
+    };
+  }
+
+  const teacher = await Teacher.findOne({
+    _id: teacherId,
+    isActive: true
+  }).select("_id teacherId fullName email department");
+
+  if (!teacher) {
+    return {
+      valid: false,
+      message: "Active teacher not found."
+    };
+  }
+
+  const targets = normalizeDepartments(targetDepartments);
+
+  if (
+    !teacher.department ||
+    !targets.includes(normalizeDepartment(teacher.department))
+  ) {
+    return {
+      valid: false,
+      message:
+        "Teacher must belong to one of the course target departments."
+    };
+  }
+
+  return {
+    valid: true,
+    teacher
+  };
+};
+
+// ========================================
+// VALIDATE COMPLETE COURSE REFERENCES
+// Used when activating a course
+// ========================================
+
+const validateCourseReferences = async (course) => {
+  const targets = normalizeDepartments(
+    course.targetDepartments?.length
+      ? course.targetDepartments
+      : [course.department]
+  );
+
+  const departmentResult = await validateTargetDepartments({
+    department: course.department,
+    targetDepartments: targets,
+    batch: course.batch
+  });
+
+  if (!departmentResult.valid) {
+    return departmentResult;
+  }
+
+  if (course.curriculum) {
+    const curriculumResult = await validateCurriculum({
+      curriculumId: String(course.curriculum),
+      batch: course.batch,
+      year: course.year
+    });
+
+    if (!curriculumResult.valid) {
+      return curriculumResult;
+    }
+
+    if (
+      curriculumResult.departmentCode !==
+      normalizeDepartment(course.department)
+    ) {
+      return {
+        valid: false,
+        message:
+          "Course department does not match its curriculum department."
+      };
+    }
+  }
+
+  if (course.teacher) {
+    const teacherResult = await validateTeacher({
+      teacherId: String(course.teacher),
+      targetDepartments: targets
+    });
+
+    if (!teacherResult.valid) {
+      return teacherResult;
+    }
+  }
+
+  return {
+    valid: true
+  };
+};
+
+// ========================================
+// CHECK COURSE HISTORY
+// ========================================
+
+const hasCourseHistory = async (courseId) => {
+  const [hasEnrollment, hasClassSession] = await Promise.all([
+    Enrollment.exists({
+      course: courseId
+    }),
+
+    ClassSession.exists({
+      course: courseId
+    })
+  ]);
+
+  return Boolean(hasEnrollment || hasClassSession);
+};
+
+// ========================================
+// POPULATE COURSE
+// ========================================
+
+const populateCourse = (query) => {
+  return query
+    .populate("teacher", "teacherId fullName email department")
+    .populate(
+      "curriculum",
+      "curriculumCode curriculumName version effectiveFromBatch"
+    );
 };
 
 // ========================================
@@ -178,7 +574,8 @@ const checkCatalogAvailability = (res) => {
   if (!catalogIsValid()) {
     res.status(500).json({
       success: false,
-      message: "Course catalog data is not configured correctly."
+      message:
+        "Course catalog data is not configured correctly."
     });
 
     return false;
@@ -208,14 +605,26 @@ export const getCourseCatalog = async (req, res) => {
     if (department) {
       courses = courses.filter(
         (course) =>
-          String(course.department || "").toLowerCase() ===
-          department.trim().toLowerCase()
+          normalizeDepartment(course.department) ===
+          normalizeDepartment(department)
       );
     }
 
     if (year) {
+      if (
+        !Number.isInteger(Number(year)) ||
+        Number(year) < 1 ||
+        Number(year) > 4
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid academic year."
+        });
+      }
+
       courses = courses.filter(
-        (course) => Number(course.year) === Number(year)
+        (course) =>
+          Number(course.year) === Number(year)
       );
     }
 
@@ -227,7 +636,7 @@ export const getCourseCatalog = async (req, res) => {
       );
     }
 
-    if (search) {
+    if (search && search.trim()) {
       const searchText = search.trim().toLowerCase();
 
       courses = courses.filter((course) =>
@@ -248,12 +657,11 @@ export const getCourseCatalog = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Course Catalog Error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to retrieve course catalog"
-    });
+    return handleServerError(
+      error,
+      res,
+      "Failed to retrieve course catalog."
+    );
   }
 };
 
@@ -264,8 +672,6 @@ export const getCourseCatalog = async (req, res) => {
 
 export const createCourse = async (req, res) => {
   try {
-    if (!checkCatalogAvailability(res)) return;
-
     const {
       courseCode,
       courseName,
@@ -277,10 +683,14 @@ export const createCourse = async (req, res) => {
       credit,
       contactHours,
       courseType,
-      teacher
+      teacher,
+      curriculum,
+      targetDepartments,
+      description
     } = req.body;
 
-    const validationError = validateCourseFields(req.body);
+    const validationError =
+      validateCourseFields(req.body);
 
     if (validationError) {
       return res.status(400).json({
@@ -289,85 +699,212 @@ export const createCourse = async (req, res) => {
       });
     }
 
-    const syllabusCourse = findCatalogCourse({
-      courseCode,
-      year,
-      semester
+    const normalizedCode =
+      String(courseCode).trim().toUpperCase();
+
+    const normalizedSemester =
+      normalizeSemester(semester);
+
+    let courseData = {};
+
+    // ====================================
+    // DYNAMIC CURRICULUM COURSE
+    // ====================================
+
+    if (curriculum) {
+      const result = await validateCurriculum({
+        curriculumId: curriculum,
+        batch,
+        year
+      });
+
+      if (!result.valid) {
+        return res.status(400).json({
+          success: false,
+          message: result.message
+        });
+      }
+
+      const curriculumDepartment =
+        result.departmentCode;
+
+      const selectedDepartment = department
+        ? normalizeDepartment(department)
+        : curriculumDepartment;
+
+      // Curriculum department cannot be overridden
+      if (selectedDepartment !== curriculumDepartment) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Course department must match the curriculum department."
+        });
+      }
+
+      const selectedTargets =
+        targetDepartments !== undefined
+          ? normalizeDepartments(targetDepartments)
+          : [curriculumDepartment];
+
+      const targetResult = await validateTargetDepartments({
+        department: curriculumDepartment,
+        targetDepartments: selectedTargets,
+        batch
+      });
+
+      if (!targetResult.valid) {
+        return res.status(400).json({
+          success: false,
+          message: targetResult.message
+        });
+      }
+
+      courseData = {
+        curriculum: result.curriculum._id,
+        courseCode: normalizedCode,
+        courseName: String(courseName).trim(),
+        department: curriculumDepartment,
+        targetDepartments: selectedTargets,
+        year: Number(year),
+        semester: normalizedSemester,
+        credit: Number(credit),
+        contactHours: Number(contactHours ?? 0),
+        courseType: courseType || "Theory",
+        batch: String(batch).trim(),
+        session: String(session).trim(),
+        teacher: teacher || null,
+        description: description || "",
+        isActive: true
+      };
+
+    } else {
+      // ==================================
+      // STATIC OFFICIAL ICT CATALOG COURSE
+      // ==================================
+
+      if (!checkCatalogAvailability(res)) return;
+
+      const syllabusCourse = findCatalogCourse({
+        courseCode: normalizedCode,
+        year,
+        semester: normalizedSemester
+      });
+
+      if (!syllabusCourse) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Course not found in official CSTU syllabus. Select a curriculum for dynamic courses."
+        });
+      }
+
+      const syllabusDepartment =
+        normalizeDepartment(syllabusCourse.department);
+
+      if (
+        department &&
+        normalizeDepartment(department) !== syllabusDepartment
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Static catalog courses cannot be assigned to another department."
+        });
+      }
+
+      const selectedTargets =
+        normalizeDepartments(
+          syllabusCourse.targetDepartments?.length
+            ? syllabusCourse.targetDepartments
+            : [syllabusDepartment]
+        );
+
+      const targetResult = await validateTargetDepartments({
+        department: syllabusDepartment,
+        targetDepartments: selectedTargets,
+        batch
+      });
+
+      if (!targetResult.valid) {
+        return res.status(400).json({
+          success: false,
+          message: targetResult.message
+        });
+      }
+
+      courseData = {
+        curriculum: null,
+        courseCode: syllabusCourse.courseCode,
+        courseName: syllabusCourse.courseName,
+        department: syllabusDepartment,
+        targetDepartments: selectedTargets,
+        year: Number(syllabusCourse.year),
+        semester: normalizeSemester(syllabusCourse.semester),
+        credit: Number(syllabusCourse.credit),
+        contactHours: Number(syllabusCourse.contactHours || 0),
+        courseType: syllabusCourse.courseType || "Theory",
+        batch: String(batch).trim(),
+        session: String(session).trim(),
+        teacher: teacher || null,
+        description: description || "",
+        isActive: true
+      };
+    }
+
+    // ====================================
+    // TEACHER VALIDATION
+    // ====================================
+
+    const teacherResult = await validateTeacher({
+      teacherId: teacher,
+      targetDepartments: courseData.targetDepartments
     });
 
-    if (!syllabusCourse) {
+    if (!teacherResult.valid) {
       return res.status(400).json({
         success: false,
-        message: "Course not found in official CSTU syllabus."
+        message: teacherResult.message
       });
     }
 
-    const normalizedCode =
-      syllabusCourse.courseCode.trim().toUpperCase();
+    // ====================================
+    // DUPLICATE CHECK
+    // ====================================
 
-    const normalizedSem =
-      normalizeSemester(syllabusCourse.semester);
+    const duplicate = await Course.exists({
+      courseCode: courseData.courseCode,
+      year: courseData.year,
+      semester: courseData.semester,
+      batch: courseData.batch,
+      session: courseData.session
+    });
 
-    const existingCourse = await Course.findOne({
-      courseCode: normalizedCode,
-      year: Number(syllabusCourse.year),
-      semester: normalizedSem,
-      batch: batch.trim(),
-      session: session.trim()
-    }).select("_id").lean();
-
-    if (existingCourse) {
+    if (duplicate) {
       return res.status(409).json({
         success: false,
-        message: "This course already exists for this batch and semester."
+        message:
+          "This course already exists for this batch and semester."
       });
     }
 
-    const teacherError = await validateTeacher(teacher);
+    const course = await Course.create(courseData);
 
-    if (teacherError) {
-      return res.status(400).json({
-        success: false,
-        message: teacherError
-      });
-    }
-
-    const course = await Course.create({
-      courseCode: syllabusCourse.courseCode,
-      courseName: syllabusCourse.courseName,
-      department: syllabusCourse.department,
-      year: Number(syllabusCourse.year),
-      semester: normalizedSem,
-      credit: Number(syllabusCourse.credit),
-      contactHours: Number(syllabusCourse.contactHours),
-      courseType: syllabusCourse.courseType,
-      batch: batch.trim(),
-      session: session.trim(),
-      teacher: teacher || null,
-      isActive: true
-    });
-
-    const populatedCourse = await Course.findById(course._id)
-      .populate("teacher", "teacherId fullName email")
-      .lean();
+    const populatedCourse = await populateCourse(
+      Course.findById(course._id)
+    ).lean();
 
     return res.status(201).json({
       success: true,
-      message: "Course created successfully",
+      message: "Course created successfully.",
       course: populatedCourse
     });
 
   } catch (error) {
-    console.error("Create Course Error:", error);
-
-    const duplicateResponse = handleDuplicateError(error, res);
-
-    if (duplicateResponse) return duplicateResponse;
-
-    return res.status(500).json({
-      success: false,
-      message: error.message || "Failed to create course"
-    });
+    return handleServerError(
+      error,
+      res,
+      "Failed to create course."
+    );
   }
 };
 
@@ -378,17 +915,20 @@ export const createCourse = async (req, res) => {
 
 export const getCourses = async (req, res) => {
   try {
-    const { page, limit, skip } = getPagination(req.query);
+    const { page, limit, skip } =
+      getPagination(req.query);
 
     const {
       search,
       department,
+      targetDepartment,
       semester,
       batch,
       session,
       teacher,
       isActive,
-      year
+      year,
+      curriculum
     } = req.query;
 
     const filter = {};
@@ -413,14 +953,41 @@ export const getCourses = async (req, res) => {
     }
 
     if (department) {
-      filter.department = department.trim();
+      filter.department = normalizeDepartment(department);
+    }
+
+    if (targetDepartment) {
+      filter.targetDepartments =
+        normalizeDepartment(targetDepartment);
     }
 
     if (semester) {
-      filter.semester = normalizeSemester(semester);
+      const normalized = normalizeSemester(semester);
+
+      if (
+        !["1st Semester", "2nd Semester"].includes(normalized)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid semester."
+        });
+      }
+
+      filter.semester = normalized;
     }
 
     if (year) {
+      if (
+        !Number.isInteger(Number(year)) ||
+        Number(year) < 1 ||
+        Number(year) > 4
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid academic year."
+        });
+      }
+
       filter.year = Number(year);
     }
 
@@ -432,11 +999,22 @@ export const getCourses = async (req, res) => {
       filter.session = session.trim();
     }
 
+    if (curriculum) {
+      if (!isValidObjectId(curriculum)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid curriculum ID."
+        });
+      }
+
+      filter.curriculum = curriculum;
+    }
+
     if (teacher) {
       if (!isValidObjectId(teacher)) {
         return res.status(400).json({
           success: false,
-          message: "Invalid teacher ID"
+          message: "Invalid teacher ID."
         });
       }
 
@@ -445,23 +1023,29 @@ export const getCourses = async (req, res) => {
 
     if (isActive === "true") {
       filter.isActive = true;
-    }
-
-    if (isActive === "false") {
+    } else if (isActive === "false") {
       filter.isActive = false;
+    } else if (
+      isActive !== undefined &&
+      isActive !== ""
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "isActive must be true or false."
+      });
     }
 
     const [courses, total] = await Promise.all([
-      Course.find(filter)
-        .populate("teacher", "teacherId fullName email")
-        .sort({
-          year: 1,
-          semester: 1,
-          courseCode: 1
-        })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
+      populateCourse(
+        Course.find(filter)
+          .sort({
+            year: 1,
+            semester: 1,
+            courseCode: 1
+          })
+          .skip(skip)
+          .limit(limit)
+      ).lean(),
 
       Course.countDocuments(filter)
     ]);
@@ -478,12 +1062,11 @@ export const getCourses = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Get Courses Error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to retrieve courses"
-    });
+    return handleServerError(
+      error,
+      res,
+      "Failed to retrieve courses."
+    );
   }
 };
 
@@ -499,18 +1082,18 @@ export const getCourseById = async (req, res) => {
     if (!isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid course ID"
+        message: "Invalid course ID."
       });
     }
 
-    const course = await Course.findById(id)
-      .populate("teacher", "teacherId fullName email")
-      .lean();
+    const course = await populateCourse(
+      Course.findById(id)
+    ).lean();
 
     if (!course) {
       return res.status(404).json({
         success: false,
-        message: "Course not found"
+        message: "Course not found."
       });
     }
 
@@ -520,12 +1103,11 @@ export const getCourseById = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Get Course Error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to retrieve course"
-    });
+    return handleServerError(
+      error,
+      res,
+      "Failed to retrieve course."
+    );
   }
 };
 
@@ -536,14 +1118,12 @@ export const getCourseById = async (req, res) => {
 
 export const updateCourse = async (req, res) => {
   try {
-    if (!checkCatalogAvailability(res)) return;
-
     const { id } = req.params;
 
     if (!isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid course ID"
+        message: "Invalid course ID."
       });
     }
 
@@ -552,110 +1132,324 @@ export const updateCourse = async (req, res) => {
     if (!course) {
       return res.status(404).json({
         success: false,
-        message: "Course not found"
+        message: "Course not found."
       });
     }
 
-    const newCode = req.body.courseCode || course.courseCode;
-    const newYear = req.body.year ?? course.year;
-    const newSemester = req.body.semester || course.semester;
+    const body = req.body;
 
-    const syllabusCourse = findCatalogCourse({
-      courseCode: newCode,
-      year: newYear,
-      semester: newSemester
+    const selectedCurriculum =
+      body.curriculum !== undefined
+        ? body.curriculum
+        : course.curriculum
+          ? String(course.curriculum)
+          : null;
+
+    const newBatch =
+      String(body.batch ?? course.batch).trim();
+
+    const newSession =
+      String(body.session ?? course.session).trim();
+
+    const newYear =
+      Number(body.year ?? course.year);
+
+    const newSemester =
+      normalizeSemester(body.semester ?? course.semester);
+
+    const newCode =
+      String(body.courseCode ?? course.courseCode)
+        .trim()
+        .toUpperCase();
+
+    let updatedData = {};
+
+    // ====================================
+    // DYNAMIC CURRICULUM COURSE
+    // ====================================
+
+    if (selectedCurriculum) {
+      const result = await validateCurriculum({
+        curriculumId: String(selectedCurriculum),
+        batch: newBatch,
+        year: newYear
+      });
+
+      if (!result.valid) {
+        return res.status(400).json({
+          success: false,
+          message: result.message
+        });
+      }
+
+      const selectedDepartment =
+        body.department !== undefined
+          ? normalizeDepartment(body.department)
+          : normalizeDepartment(course.department);
+
+      if (
+        selectedDepartment !== result.departmentCode
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Course department must match the curriculum department."
+        });
+      }
+
+      const selectedTargets =
+        body.targetDepartments !== undefined
+          ? normalizeDepartments(body.targetDepartments)
+          : normalizeDepartments(
+              course.targetDepartments?.length
+                ? course.targetDepartments
+                : [course.department]
+            );
+
+      const targetResult = await validateTargetDepartments({
+        department: result.departmentCode,
+        targetDepartments: selectedTargets,
+        batch: newBatch
+      });
+
+      if (!targetResult.valid) {
+        return res.status(400).json({
+          success: false,
+          message: targetResult.message
+        });
+      }
+
+      updatedData = {
+        curriculum: result.curriculum._id,
+        courseCode: newCode,
+        courseName:
+          body.courseName ?? course.courseName,
+        department: result.departmentCode,
+        targetDepartments: selectedTargets,
+        year: newYear,
+        semester: newSemester,
+        credit: Number(body.credit ?? course.credit),
+        contactHours: Number(
+          body.contactHours ?? course.contactHours
+        ),
+        courseType:
+          body.courseType ?? course.courseType,
+        batch: newBatch,
+        session: newSession,
+        description:
+          body.description ?? course.description
+      };
+
+    } else {
+      // ==================================
+      // STATIC ICT CATALOG COURSE
+      // ==================================
+
+      if (!checkCatalogAvailability(res)) return;
+
+      const syllabusCourse = findCatalogCourse({
+        courseCode: newCode,
+        year: newYear,
+        semester: newSemester
+      });
+
+      if (!syllabusCourse) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Course not found in official CSTU syllabus."
+        });
+      }
+
+      const syllabusDepartment =
+        normalizeDepartment(syllabusCourse.department);
+
+      if (
+        body.department !== undefined &&
+        normalizeDepartment(body.department) !== syllabusDepartment
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Static catalog course department cannot be changed."
+        });
+      }
+
+      const selectedTargets =
+        normalizeDepartments(
+          syllabusCourse.targetDepartments?.length
+            ? syllabusCourse.targetDepartments
+            : [syllabusDepartment]
+        );
+
+      const targetResult = await validateTargetDepartments({
+        department: syllabusDepartment,
+        targetDepartments: selectedTargets,
+        batch: newBatch
+      });
+
+      if (!targetResult.valid) {
+        return res.status(400).json({
+          success: false,
+          message: targetResult.message
+        });
+      }
+
+      updatedData = {
+        curriculum: null,
+        courseCode: syllabusCourse.courseCode,
+        courseName: syllabusCourse.courseName,
+        department: syllabusDepartment,
+        targetDepartments: selectedTargets,
+        year: Number(syllabusCourse.year),
+        semester: normalizeSemester(syllabusCourse.semester),
+        credit: Number(syllabusCourse.credit),
+        contactHours: Number(syllabusCourse.contactHours || 0),
+        courseType: syllabusCourse.courseType || "Theory",
+        batch: newBatch,
+        session: newSession,
+        description:
+          body.description ?? course.description
+      };
+    }
+
+    // ====================================
+    // VALIDATE TEACHER
+    // ====================================
+
+    const teacherId =
+      body.teacher !== undefined
+        ? body.teacher
+          ? String(body.teacher)
+          : null
+        : course.teacher
+          ? String(course.teacher)
+          : null;
+
+    const teacherResult = await validateTeacher({
+      teacherId,
+      targetDepartments: updatedData.targetDepartments
     });
 
-    if (!syllabusCourse) {
+    if (!teacherResult.valid) {
       return res.status(400).json({
         success: false,
-        message: "Course not found in official CSTU syllabus."
+        message: teacherResult.message
       });
     }
 
-    const newBatch = req.body.batch ?? course.batch;
-    const newSession = req.body.session ?? course.session;
+    updatedData.teacher = teacherId;
 
-    if (
-      typeof newBatch !== "string" ||
-      !newBatch.trim() ||
-      typeof newSession !== "string" ||
-      !newSession.trim()
-    ) {
+    // ====================================
+    // VALIDATE FINAL DATA
+    // ====================================
+
+    const finalValidation =
+      validateCourseFields(updatedData);
+
+    if (finalValidation) {
       return res.status(400).json({
         success: false,
-        message: "Batch and session are required."
+        message: finalValidation
       });
     }
 
-    const duplicate = await Course.findOne({
-      _id: { $ne: id },
-      courseCode: syllabusCourse.courseCode,
-      year: Number(syllabusCourse.year),
-      semester: normalizeSemester(syllabusCourse.semester),
-      batch: newBatch.trim(),
-      session: newSession.trim()
-    }).select("_id").lean();
+    // ====================================
+    // PROTECT HISTORICAL COURSE IDENTITY
+    // ====================================
+
+    const identityFields = [
+      "courseCode",
+      "department",
+      "year",
+      "semester",
+      "batch",
+      "session",
+      "curriculum"
+    ];
+
+    const identityChanged = identityFields.some((field) => {
+      const oldValue =
+        field === "curriculum"
+          ? String(course.curriculum || "")
+          : String(course[field] ?? "");
+
+      const newValue =
+        field === "curriculum"
+          ? String(updatedData.curriculum || "")
+          : String(updatedData[field] ?? "");
+
+      return oldValue !== newValue;
+    });
+
+    const oldTargets = normalizeDepartments(
+      course.targetDepartments?.length
+        ? course.targetDepartments
+        : [course.department]
+    ).sort();
+
+    const newTargets = normalizeDepartments(
+      updatedData.targetDepartments
+    ).sort();
+
+    const targetsChanged =
+      JSON.stringify(oldTargets) !== JSON.stringify(newTargets);
+
+    if (identityChanged || targetsChanged) {
+      const hasHistory = await hasCourseHistory(course._id);
+
+      if (hasHistory) {
+        return res.status(409).json({
+          success: false,
+          message:
+            "This course has enrollment or class-session history. Its academic identity cannot be changed. Create a new course and keep the old course for historical records."
+        });
+      }
+    }
+
+    // ====================================
+    // DUPLICATE CHECK
+    // ====================================
+
+    const duplicate = await Course.exists({
+      _id: {
+        $ne: course._id
+      },
+      courseCode: updatedData.courseCode,
+      year: updatedData.year,
+      semester: updatedData.semester,
+      batch: updatedData.batch,
+      session: updatedData.session
+    });
 
     if (duplicate) {
       return res.status(409).json({
         success: false,
-        message: "This course already exists for this batch and semester."
+        message:
+          "This course already exists for this batch and semester."
       });
     }
 
-    const teacherId =
-      req.body.teacher !== undefined
-        ? req.body.teacher
-        : course.teacher;
-
-    const teacherError = await validateTeacher(teacherId);
-
-    if (teacherError) {
-      return res.status(400).json({
-        success: false,
-        message: teacherError
-      });
-    }
-
-    // Official syllabus information
-    course.courseCode = syllabusCourse.courseCode;
-    course.courseName = syllabusCourse.courseName;
-    course.department = syllabusCourse.department;
-    course.year = Number(syllabusCourse.year);
-    course.semester = normalizeSemester(syllabusCourse.semester);
-    course.credit = Number(syllabusCourse.credit);
-    course.contactHours = Number(syllabusCourse.contactHours);
-    course.courseType = syllabusCourse.courseType;
-
-    // Admin-managed information
-    course.batch = newBatch.trim();
-    course.session = newSession.trim();
-    course.teacher = teacherId || null;
+    Object.assign(course, updatedData);
 
     await course.save();
 
-    const updatedCourse = await Course.findById(course._id)
-      .populate("teacher", "teacherId fullName email")
-      .lean();
+    const updatedCourse = await populateCourse(
+      Course.findById(course._id)
+    ).lean();
 
     return res.status(200).json({
       success: true,
-      message: "Course updated successfully",
+      message: "Course updated successfully.",
       course: updatedCourse
     });
 
   } catch (error) {
-    console.error("Update Course Error:", error);
-
-    const duplicateResponse = handleDuplicateError(error, res);
-
-    if (duplicateResponse) return duplicateResponse;
-
-    return res.status(500).json({
-      success: false,
-      message: error.message || "Failed to update course"
-    });
+    return handleServerError(
+      error,
+      res,
+      "Failed to update course."
+    );
   }
 };
 
@@ -671,36 +1465,36 @@ export const deactivateCourse = async (req, res) => {
     if (!isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid course ID"
+        message: "Invalid course ID."
       });
     }
 
-    const course = await Course.findByIdAndUpdate(
-      id,
-      { $set: { isActive: false } },
-      { new: true, runValidators: true }
-    );
+    const course = await Course.findById(id);
 
     if (!course) {
       return res.status(404).json({
         success: false,
-        message: "Course not found"
+        message: "Course not found."
       });
     }
 
+    course.isActive = false;
+
+    await course.save();
+
     return res.status(200).json({
       success: true,
-      message: "Course deactivated successfully",
+      message:
+        "Course deactivated successfully. Historical enrollments and attendance have been preserved.",
       course
     });
 
   } catch (error) {
-    console.error("Deactivate Course Error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to deactivate course"
-    });
+    return handleServerError(
+      error,
+      res,
+      "Failed to deactivate course."
+    );
   }
 };
 
@@ -716,41 +1510,52 @@ export const activateCourse = async (req, res) => {
     if (!isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid course ID"
+        message: "Invalid course ID."
       });
     }
 
-    const course = await Course.findByIdAndUpdate(
-      id,
-      { $set: { isActive: true } },
-      { new: true, runValidators: true }
-    );
+    const course = await Course.findById(id);
 
     if (!course) {
       return res.status(404).json({
         success: false,
-        message: "Course not found"
+        message: "Course not found."
       });
     }
 
+    const validation =
+      await validateCourseReferences(course);
+
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        message:
+          `Course cannot be activated: ${validation.message}`
+      });
+    }
+
+    course.isActive = true;
+
+    await course.save();
+
     return res.status(200).json({
       success: true,
-      message: "Course activated successfully",
+      message: "Course activated successfully.",
       course
     });
 
   } catch (error) {
-    console.error("Activate Course Error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to activate course"
-    });
+    return handleServerError(
+      error,
+      res,
+      "Failed to activate course."
+    );
   }
 };
 
 // ========================================
-// 8. DELETE COURSE (SOFT DELETE)
+// 8. DELETE COURSE
+// SOFT DELETE ONLY
 // ========================================
 
 export const deleteCourse = async (req, res) => {
@@ -769,7 +1574,8 @@ export const getCourseStats = async (req, res) => {
       activeCourses,
       inactiveCourses,
       totalTeachers,
-      departmentStats
+      departmentStats,
+      curriculumStats
     ] = await Promise.all([
       Course.countDocuments(),
 
@@ -804,6 +1610,30 @@ export const getCourseStats = async (req, res) => {
             total: -1
           }
         }
+      ]),
+
+      Course.aggregate([
+        {
+          $match: {
+            isActive: true,
+            curriculum: {
+              $ne: null
+            }
+          }
+        },
+        {
+          $group: {
+            _id: "$curriculum",
+            total: {
+              $sum: 1
+            }
+          }
+        },
+        {
+          $sort: {
+            total: -1
+          }
+        }
       ])
     ]);
 
@@ -817,15 +1647,15 @@ export const getCourseStats = async (req, res) => {
         totalTeachers
       },
 
-      departmentStats
+      departmentStats,
+      curriculumStats
     });
 
   } catch (error) {
-    console.error("Course Statistics Error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to retrieve course statistics"
-    });
+    return handleServerError(
+      error,
+      res,
+      "Failed to retrieve course statistics."
+    );
   }
 };

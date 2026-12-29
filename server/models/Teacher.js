@@ -1,11 +1,9 @@
+
 import mongoose from "mongoose";
 
 const teacherSchema = new mongoose.Schema(
   {
-    // =====================================
-    // USER REFERENCE
-    // =====================================
-
+    // User reference
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -13,67 +11,63 @@ const teacherSchema = new mongoose.Schema(
       unique: true
     },
 
-    // =====================================
-    // TEACHER ID
-    // =====================================
-
+    // Teacher ID
     teacherId: {
       type: String,
       required: [true, "Teacher ID is required"],
       unique: true,
       trim: true,
+      minlength: 2,
       maxlength: 50
     },
 
-    // =====================================
-    // FULL NAME
-    // =====================================
-
+    // Full name
     fullName: {
       type: String,
       required: [true, "Teacher name is required"],
       trim: true,
+      minlength: 2,
       maxlength: 100
     },
 
-    // =====================================
-    // EMAIL
-    // =====================================
-
+    // Email
     email: {
       type: String,
       required: [true, "Email is required"],
       unique: true,
       lowercase: true,
       trim: true,
-      maxlength: 254
+      maxlength: 254,
+      match: [
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+        "Please provide a valid email address"
+      ]
     },
 
-    // =====================================
-    // DEPARTMENT
-    // =====================================
-
+    // Dynamic Department Code
     department: {
       type: String,
       required: [true, "Department is required"],
-      trim: true
+      trim: true,
+      uppercase: true,
+      minlength: 2,
+      maxlength: 30,
+      match: [
+        /^[A-Z0-9_-]+$/,
+        "Invalid department code"
+      ]
     },
 
-    // =====================================
-    // DESIGNATION
-    // =====================================
-
+    // Designation
     designation: {
       type: String,
       required: [true, "Designation is required"],
       trim: true,
+      minlength: 2,
       maxlength: 100
     },
 
-    // =====================================
-    // ACCOUNT STATUS
-    // =====================================
-
+    // Profile status
     isActive: {
       type: Boolean,
       default: false
@@ -84,37 +78,46 @@ const teacherSchema = new mongoose.Schema(
   }
 );
 
-// =====================================
-// 1. DEPARTMENT & STATUS LOOKUP
-// =====================================
+// Normalize fields
+teacherSchema.pre("validate", function () {
+  if (this.email) {
+    this.email = this.email.trim().toLowerCase();
+  }
 
+  if (this.department) {
+    this.department = this.department.trim().toUpperCase();
+  }
+
+  if (this.teacherId) {
+    this.teacherId = this.teacherId.trim();
+  }
+
+  if (this.fullName) {
+    this.fullName = this.fullName.trim();
+  }
+
+  if (this.designation) {
+    this.designation = this.designation.trim();
+  }
+});
+
+// Department + status index
 teacherSchema.index(
-  {
-    department: 1,
-    isActive: 1
-  },
+  { department: 1, isActive: 1 },
   {
     name: "teacher_department_status"
   }
 );
 
-// =====================================
-// 2. ACTIVE TEACHER LIST
-// =====================================
-
+// Active teacher lookup
 teacherSchema.index(
-  {
-    isActive: 1,
-    fullName: 1
-  },
+  { isActive: 1, fullName: 1 },
   {
     name: "teacher_active_name_lookup"
   }
 );
 
-// =====================================
-// MODEL
-// =====================================
+// user, teacherId and email already have unique indexes.
 
 const Teacher =
   mongoose.models.Teacher ||

@@ -1,10 +1,10 @@
-import mongoose from "mongoose";
 import Department from "../models/Department.js";
 
-// ========================================
+// =====================================================
 // COMMON HELPERS
-// ========================================
+// =====================================================
 
+// OBJECT ID VALIDATION
 const isValidObjectId = (id) => {
   return (
     typeof id === "string" &&
@@ -12,7 +12,58 @@ const isValidObjectId = (id) => {
   );
 };
 
-const handleDuplicateError = (res, error) => {
+// NORMALIZE DEPARTMENT NAME
+const normalizeDepartmentName = (name) =>
+  String(name || "").trim();
+
+// NORMALIZE DEPARTMENT CODE
+const normalizeDepartmentCode = (code) =>
+  String(code || "").trim().toUpperCase();
+
+// ESCAPE REGEX CHARACTERS
+const escapeRegex = (value) => {
+  return String(value).replace(
+    /[.*+?^${}()|[\]\\]/g,
+    "\\$&"
+  );
+};
+
+// =====================================================
+// VALIDATION HELPERS
+// =====================================================
+
+// DEPARTMENT NAME VALIDATION
+const validateDepartmentName = (departmentName) => {
+  if (
+    typeof departmentName !== "string" ||
+    departmentName.trim().length < 2 ||
+    departmentName.trim().length > 100
+  ) {
+    return "Department name must contain 2 to 100 characters.";
+  }
+
+  return null;
+};
+
+// DEPARTMENT CODE VALIDATION
+const validateDepartmentCode = (departmentCode) => {
+  if (
+    typeof departmentCode !== "string" ||
+    !/^[A-Z0-9_-]{2,20}$/i.test(departmentCode.trim())
+  ) {
+    return "Department code must contain 2 to 20 letters, numbers, underscores or hyphens.";
+  }
+
+  return null;
+};
+
+// =====================================================
+// SERVER ERROR HANDLER
+// =====================================================
+
+const handleServerError = (res, error, message) => {
+  console.error(message, error);
+
   if (error.code === 11000) {
     return res.status(409).json({
       success: false,
@@ -20,11 +71,19 @@ const handleDuplicateError = (res, error) => {
     });
   }
 
-  return null;
-};
+  if (error.name === "ValidationError") {
+    return res.status(400).json({
+      success: false,
+      message: error.message
+    });
+  }
 
-const handleServerError = (res, error, message) => {
-  console.error(message, error);
+  if (error.name === "CastError") {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid department information."
+    });
+  }
 
   return res.status(500).json({
     success: false,
@@ -32,36 +91,9 @@ const handleServerError = (res, error, message) => {
   });
 };
 
-const validateDepartmentData = (data, isUpdate = false) => {
-  const { departmentName, departmentCode } = data;
-
-  if (!isUpdate || departmentName !== undefined) {
-    if (
-      typeof departmentName !== "string" ||
-      !departmentName.trim() ||
-      departmentName.trim().length > 100
-    ) {
-      return "Department name must contain 1 to 100 characters.";
-    }
-  }
-
-  if (!isUpdate || departmentCode !== undefined) {
-    if (
-      typeof departmentCode !== "string" ||
-      !departmentCode.trim() ||
-      departmentCode.trim().length > 20
-    ) {
-      return "Department code must contain 1 to 20 characters.";
-    }
-  }
-
-  return null;
-};
-
-
-// ========================================
+// =====================================================
 // 1. CREATE DEPARTMENT
-// ========================================
+// =====================================================
 
 export const createDepartment = async (req, res) => {
   try {
@@ -70,33 +102,61 @@ export const createDepartment = async (req, res) => {
       departmentCode
     } = req.body;
 
-    const validationError = validateDepartmentData(
-      req.body
-    );
+    // =====================================
+    // VALIDATE DEPARTMENT NAME
+    // =====================================
 
-    if (validationError) {
+    const nameError =
+      validateDepartmentName(departmentName);
+
+    if (nameError) {
       return res.status(400).json({
         success: false,
-        message: validationError
+        message: nameError
       });
     }
 
-    const normalizedName = departmentName.trim();
-    const normalizedCode = departmentCode.trim().toUpperCase();
+    // =====================================
+    // VALIDATE DEPARTMENT CODE
+    // =====================================
 
-    // Check duplicate name or code
+    const codeError =
+      validateDepartmentCode(departmentCode);
+
+    if (codeError) {
+      return res.status(400).json({
+        success: false,
+        message: codeError
+      });
+    }
+
+    // =====================================
+    // NORMALIZE INFORMATION
+    // =====================================
+
+    const normalizedName =
+      normalizeDepartmentName(departmentName);
+
+    const normalizedCode =
+      normalizeDepartmentCode(departmentCode);
+
+    // =====================================
+    // CHECK DUPLICATES
+    // =====================================
+
     const existingDepartment = await Department.findOne({
       $or: [
         {
-          departmentName: normalizedName
+          departmentName: {
+            $regex: `^${escapeRegex(normalizedName)}$`,
+            $options: "i"
+          }
         },
         {
           departmentCode: normalizedCode
         }
       ]
-    })
-      .select("_id departmentName departmentCode")
-      .lean();
+    }).select("_id departmentName departmentCode");
 
     if (existingDepartment) {
       return res.status(409).json({
@@ -104,6 +164,10 @@ export const createDepartment = async (req, res) => {
         message: "Department name or code already exists."
       });
     }
+
+    // =====================================
+    // CREATE DEPARTMENT
+    // =====================================
 
     const department = await Department.create({
       departmentName: normalizedName,
@@ -118,13 +182,6 @@ export const createDepartment = async (req, res) => {
     });
 
   } catch (error) {
-    const duplicateResponse = handleDuplicateError(
-      res,
-      error
-    );
-
-    if (duplicateResponse) return duplicateResponse;
-
     return handleServerError(
       res,
       error,
@@ -133,18 +190,22 @@ export const createDepartment = async (req, res) => {
   }
 };
 
-
-// ========================================
+// =====================================================
 // 2. GET ALL DEPARTMENTS
-// ========================================
+// =====================================================
 
 export const getDepartments = async (req, res) => {
   try {
     const filter = {};
 
-    // Optional active filter
+    // =====================================
+    // ACTIVE / INACTIVE FILTER
+    // =====================================
+
     if (req.query.isActive !== undefined) {
-      if (!["true", "false"].includes(req.query.isActive)) {
+      if (
+        !["true", "false"].includes(req.query.isActive)
+      ) {
         return res.status(400).json({
           success: false,
           message: "Invalid isActive filter."
@@ -154,13 +215,51 @@ export const getDepartments = async (req, res) => {
       filter.isActive = req.query.isActive === "true";
     }
 
+    // =====================================
+    // SEARCH FILTER
+    // =====================================
+
+    if (
+      typeof req.query.search === "string" &&
+      req.query.search.trim()
+    ) {
+      const search = req.query.search.trim();
+
+      if (search.length > 100) {
+        return res.status(400).json({
+          success: false,
+          message: "Search text is too long."
+        });
+      }
+
+      const escapedSearch = escapeRegex(search);
+
+      filter.$or = [
+        {
+          departmentName: {
+            $regex: escapedSearch,
+            $options: "i"
+          }
+        },
+        {
+          departmentCode: {
+            $regex: escapedSearch,
+            $options: "i"
+          }
+        }
+      ];
+    }
+
+    // =====================================
+    // FETCH DEPARTMENTS
+    // =====================================
+
     const departments = await Department.find(filter)
       .select(
         "_id departmentName departmentCode isActive createdAt updatedAt"
       )
       .sort({
-        departmentName: 1,
-        _id: 1
+        departmentName: 1
       })
       .lean();
 
@@ -179,14 +278,17 @@ export const getDepartments = async (req, res) => {
   }
 };
 
-
-// ========================================
+// =====================================================
 // 3. GET SINGLE DEPARTMENT
-// ========================================
+// =====================================================
 
 export const getDepartmentById = async (req, res) => {
   try {
     const { id } = req.params;
+
+    // =====================================
+    // VALIDATE ID
+    // =====================================
 
     if (!isValidObjectId(id)) {
       return res.status(400).json({
@@ -195,11 +297,11 @@ export const getDepartmentById = async (req, res) => {
       });
     }
 
-    const department = await Department.findById(id)
-      .select(
-        "_id departmentName departmentCode isActive createdAt updatedAt"
-      )
-      .lean();
+    // =====================================
+    // FIND DEPARTMENT
+    // =====================================
+
+    const department = await Department.findById(id).lean();
 
     if (!department) {
       return res.status(404).json({
@@ -222,14 +324,17 @@ export const getDepartmentById = async (req, res) => {
   }
 };
 
-
-// ========================================
+// =====================================================
 // 4. UPDATE DEPARTMENT
-// ========================================
+// =====================================================
 
 export const updateDepartment = async (req, res) => {
   try {
     const { id } = req.params;
+
+    // =====================================
+    // VALIDATE ID
+    // =====================================
 
     if (!isValidObjectId(id)) {
       return res.status(400).json({
@@ -238,75 +343,106 @@ export const updateDepartment = async (req, res) => {
       });
     }
 
-    const {
-      departmentName,
-      departmentCode
-    } = req.body;
+    // =====================================
+    // VALIDATE REQUEST BODY
+    // =====================================
 
-    // Only allow approved fields
-    const updateData = {};
+    const allowedFields = ["departmentName"];
 
-    if (departmentName !== undefined) {
-      updateData.departmentName = departmentName.trim();
-    }
+    const receivedFields = Object.keys(req.body || {});
 
-    if (departmentCode !== undefined) {
-      updateData.departmentCode = departmentCode
-        .trim()
-        .toUpperCase();
-    }
+    const invalidFields = receivedFields.filter(
+      (field) => !allowedFields.includes(field)
+    );
 
-    if (Object.keys(updateData).length === 0) {
+    if (invalidFields.length > 0) {
       return res.status(400).json({
         success: false,
-        message: "No valid fields provided for update."
+        message:
+          "Only departmentName can be updated. Department code and status cannot be changed through this endpoint.",
+        invalidFields
       });
     }
 
-    const validationError = validateDepartmentData(
-      updateData,
-      true
-    );
+    const { departmentName } = req.body;
 
-    if (validationError) {
+    if (departmentName === undefined) {
       return res.status(400).json({
         success: false,
-        message: validationError
+        message: "Department name is required."
       });
     }
 
-    const department = await Department.findByIdAndUpdate(
-      id,
-      {
-        $set: updateData
-      },
-      {
-        new: true,
-        runValidators: true
-      }
-    );
+    // =====================================
+    // VALIDATE NAME
+    // =====================================
 
-    if (!department) {
+    const nameError =
+      validateDepartmentName(departmentName);
+
+    if (nameError) {
+      return res.status(400).json({
+        success: false,
+        message: nameError
+      });
+    }
+
+    const normalizedName =
+      normalizeDepartmentName(departmentName);
+
+    // =====================================
+    // FIND EXISTING DEPARTMENT
+    // =====================================
+
+    const currentDepartment =
+      await Department.findById(id);
+
+    if (!currentDepartment) {
       return res.status(404).json({
         success: false,
         message: "Department not found."
       });
     }
 
+    // =====================================
+    // CHECK DUPLICATE NAME
+    // EXCLUDE CURRENT DEPARTMENT
+    // =====================================
+
+    const duplicateDepartment = await Department.findOne({
+      _id: {
+        $ne: id
+      },
+
+      departmentName: {
+        $regex: `^${escapeRegex(normalizedName)}$`,
+        $options: "i"
+      }
+    }).select("_id departmentName");
+
+    if (duplicateDepartment) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "Another department already uses this name."
+      });
+    }
+
+    // =====================================
+    // UPDATE NAME
+    // =====================================
+
+    currentDepartment.departmentName = normalizedName;
+
+    await currentDepartment.save();
+
     return res.status(200).json({
       success: true,
       message: "Department updated successfully.",
-      department
+      department: currentDepartment
     });
 
   } catch (error) {
-    const duplicateResponse = handleDuplicateError(
-      res,
-      error
-    );
-
-    if (duplicateResponse) return duplicateResponse;
-
     return handleServerError(
       res,
       error,
@@ -315,14 +451,17 @@ export const updateDepartment = async (req, res) => {
   }
 };
 
+// =====================================================
+// 5. DEACTIVATE DEPARTMENT
+// =====================================================
 
-// ========================================
-// 5. SOFT DELETE DEPARTMENT
-// ========================================
-
-export const deleteDepartment = async (req, res) => {
+export const deactivateDepartment = async (req, res) => {
   try {
     const { id } = req.params;
+
+    // =====================================
+    // VALIDATE ID
+    // =====================================
 
     if (!isValidObjectId(id)) {
       return res.status(400).json({
@@ -331,18 +470,11 @@ export const deleteDepartment = async (req, res) => {
       });
     }
 
-    const department = await Department.findByIdAndUpdate(
-      id,
-      {
-        $set: {
-          isActive: false
-        }
-      },
-      {
-        new: true,
-        runValidators: true
-      }
-    );
+    // =====================================
+    // FIND DEPARTMENT
+    // =====================================
+
+    const department = await Department.findById(id);
 
     if (!department) {
       return res.status(404).json({
@@ -350,6 +482,10 @@ export const deleteDepartment = async (req, res) => {
         message: "Department not found."
       });
     }
+
+    // =====================================
+    // CHECK CURRENT STATUS
+    // =====================================
 
     if (!department.isActive) {
       return res.status(200).json({
@@ -359,9 +495,18 @@ export const deleteDepartment = async (req, res) => {
       });
     }
 
+    // =====================================
+    // SOFT DEACTIVATION
+    // =====================================
+
+    department.isActive = false;
+
+    await department.save();
+
     return res.status(200).json({
       success: true,
-      message: "Department deactivated successfully.",
+      message:
+        "Department deactivated successfully. Historical records have been preserved.",
       department
     });
 
@@ -371,5 +516,118 @@ export const deleteDepartment = async (req, res) => {
       error,
       "Failed to deactivate department."
     );
+  }
+};
+
+// =====================================================
+// 6. ACTIVATE DEPARTMENT
+// =====================================================
+
+export const activateDepartment = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // =====================================
+    // VALIDATE ID
+    // =====================================
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid department ID."
+      });
+    }
+
+    // =====================================
+    // FIND DEPARTMENT
+    // =====================================
+
+    const department = await Department.findById(id);
+
+    if (!department) {
+      return res.status(404).json({
+        success: false,
+        message: "Department not found."
+      });
+    }
+
+    // =====================================
+    // CHECK CURRENT STATUS
+    // =====================================
+
+    if (department.isActive) {
+      return res.status(200).json({
+        success: true,
+        message: "Department is already active.",
+        department
+      });
+    }
+
+    // =====================================
+    // ACTIVATE DEPARTMENT
+    // =====================================
+
+    department.isActive = true;
+
+    await department.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Department activated successfully.",
+      department
+    });
+
+  } catch (error) {
+    return handleServerError(
+      res,
+      error,
+      "Failed to activate department."
+    );
+  }
+};
+
+// =====================================================
+// 7. DELETE ALIAS - BACKWARD COMPATIBILITY
+// =====================================================
+
+// IMPORTANT:
+// Never permanently delete departments.
+// Keep historical academic records safe.
+
+export const deleteDepartment = deactivateDepartment;
+
+// =====================================================
+// 8. GET ACTIVE DEPARTMENTS - PUBLIC API
+// =====================================================
+
+export const getActiveDepartments = async (req, res) => {
+  try {
+    const departments = await Department.find({
+      isActive: true
+    })
+      .select(
+        "_id departmentName departmentCode isActive"
+      )
+      .sort({
+        departmentName: 1
+      })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      count: departments.length,
+      departments
+    });
+
+  } catch (error) {
+    console.error(
+      "Failed to load active departments:",
+      error
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load active departments."
+    });
   }
 };

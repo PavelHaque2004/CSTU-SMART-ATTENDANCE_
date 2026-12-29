@@ -1,46 +1,108 @@
+
 import mongoose from "mongoose";
+
+// =====================================
+// DEPARTMENT SCHEMA
+// =====================================
 
 const departmentSchema = new mongoose.Schema(
   {
+
     // =====================================
-    // DEPARTMENT CODE
+    // 1. DEPARTMENT CODE
     // =====================================
 
     departmentCode: {
       type: String,
-      required: true,
-      unique: true,
+      required: [true, "Department code is required"],
       uppercase: true,
-      trim: true
+      trim: true,
+      minlength: [2, "Department code must be at least 2 characters"],
+      maxlength: [20, "Department code cannot exceed 20 characters"],
+      match: [
+        /^[A-Z0-9_-]+$/,
+        "Department code can contain only letters, numbers, underscore and hyphen"
+      ]
     },
 
     // =====================================
-    // DEPARTMENT NAME
+    // 2. DEPARTMENT NAME
     // =====================================
 
     departmentName: {
       type: String,
-      required: true,
-      unique: true,
-      trim: true
+      required: [true, "Department name is required"],
+      trim: true,
+      minlength: [2, "Department name must be at least 2 characters"],
+      maxlength: [100, "Department name cannot exceed 100 characters"]
     },
 
     // =====================================
-    // ACTIVE STATUS
+    // 3. ACTIVE STATUS
     // =====================================
 
     isActive: {
       type: Boolean,
-      default: true
+      default: true,
+      required: true
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    versionKey: false
   }
 );
 
 // =====================================
-// ACTIVE DEPARTMENT LOOKUP
+// PRE-VALIDATION
+// =====================================
+
+departmentSchema.pre("validate", function () {
+
+  // Normalize Department Code
+  if (this.departmentCode) {
+    this.departmentCode = this.departmentCode
+      .trim()
+      .toUpperCase();
+  }
+
+  // Normalize Department Name
+  if (this.departmentName) {
+    this.departmentName = this.departmentName
+      .trim();
+  }
+});
+
+// =====================================
+// INDEX 1: UNIQUE DEPARTMENT CODE
+// =====================================
+
+departmentSchema.index(
+  {
+    departmentCode: 1
+  },
+  {
+    unique: true,
+    name: "unique_department_code"
+  }
+);
+
+// =====================================
+// INDEX 2: UNIQUE DEPARTMENT NAME
+// =====================================
+
+departmentSchema.index(
+  {
+    departmentName: 1
+  },
+  {
+    unique: true,
+    name: "unique_department_name"
+  }
+);
+
+// =====================================
+// INDEX 3: ACTIVE DEPARTMENT LOOKUP
 // =====================================
 
 departmentSchema.index(
@@ -59,6 +121,9 @@ departmentSchema.index(
 
 const Department =
   mongoose.models.Department ||
-  mongoose.model("Department", departmentSchema);
+  mongoose.model(
+    "Department",
+    departmentSchema
+  );
 
 export default Department;

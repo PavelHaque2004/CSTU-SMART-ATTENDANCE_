@@ -7,7 +7,9 @@ import {
   updateCourse,
   deleteCourse,
   getCourseStats,
-  getCourseCatalog
+  getCourseCatalog,
+  activateCourse,
+  deactivateCourse
 } from "../controllers/courseController.js";
 
 import protect from "../middleware/auth.js";
@@ -15,27 +17,27 @@ import authorizeRoles from "../middleware/roleAuth.js";
 
 const router = express.Router();
 
-// =====================================
+// ========================================
 // AUTHENTICATION
-// =====================================
+// ========================================
 
 router.use(protect);
 
-// =====================================
-// COURSE CATALOG
-// =====================================
+// ========================================
+// ADMIN ONLY ROUTES
+// ========================================
 
-// GET COURSE CATALOG
-// Must be before /:id
+// COURSE CATALOG
+// GET /api/courses/catalog
+
 router.get(
   "/catalog",
   authorizeRoles("admin"),
   getCourseCatalog
 );
 
-// =====================================
 // COURSE STATISTICS
-// =====================================
+// GET /api/courses/stats
 
 router.get(
   "/stats",
@@ -43,9 +45,8 @@ router.get(
   getCourseStats
 );
 
-// =====================================
 // GET ALL COURSES
-// =====================================
+// GET /api/courses
 
 router.get(
   "/",
@@ -53,19 +54,8 @@ router.get(
   getCourses
 );
 
-// =====================================
-// GET COURSE BY ID
-// =====================================
-
-router.get(
-  "/:id",
-  authorizeRoles("admin"),
-  getCourseById
-);
-
-// =====================================
 // CREATE COURSE
-// =====================================
+// POST /api/courses
 
 router.post(
   "/",
@@ -73,24 +63,49 @@ router.post(
   createCourse
 );
 
-// =====================================
-// UPDATE COURSE
-// =====================================
+// ACTIVATE COURSE
+// PATCH /api/courses/:id/activate
 
-router.put(
-  "/:id",
+router.patch(
+  "/:id/activate",
   authorizeRoles("admin"),
-  updateCourse
+  activateCourse
 );
 
-// =====================================
-// DELETE COURSE
-// =====================================
+// DEACTIVATE COURSE
+// PATCH /api/courses/:id/deactivate
+
+router.patch(
+  "/:id/deactivate",
+  authorizeRoles("admin"),
+  deactivateCourse
+);
+
+// DELETE COURSE (SOFT DELETE)
+// DELETE /api/courses/:id
 
 router.delete(
   "/:id",
   authorizeRoles("admin"),
   deleteCourse
+);
+
+// GET COURSE BY ID
+// GET /api/courses/:id
+
+router.get(
+  "/:id",
+  authorizeRoles("admin"),
+  getCourseById
+);
+
+// UPDATE COURSE
+// PUT /api/courses/:id
+
+router.put(
+  "/:id",
+  authorizeRoles("admin"),
+  updateCourse
 );
 
 export default router;

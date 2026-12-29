@@ -1,9 +1,16 @@
+
 import mongoose from "mongoose";
+
+// ========================================
+// ATTENDANCE SCHEMA
+// CSTU SMART ATTENDANCE
+// ========================================
 
 const attendanceSchema = new mongoose.Schema(
   {
+
     // =====================================
-    // STUDENT
+    // 1. STUDENT
     // =====================================
 
     student: {
@@ -13,7 +20,7 @@ const attendanceSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // CLASS SESSION
+    // 2. CLASS SESSION
     // =====================================
 
     classSession: {
@@ -23,7 +30,7 @@ const attendanceSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // COURSE
+    // 3. COURSE
     // =====================================
 
     course: {
@@ -33,7 +40,7 @@ const attendanceSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // TEACHER
+    // 4. TEACHER
     // =====================================
 
     teacher: {
@@ -43,35 +50,58 @@ const attendanceSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // ATTENDANCE STATUS
+    // 5. ATTENDANCE STATUS
     // =====================================
 
     status: {
       type: String,
-      enum: ["Present", "Absent", "Late"],
+      enum: {
+        values: [
+          "Present",
+          "Absent",
+          "Late"
+        ],
+        message: "Invalid attendance status"
+      },
       default: "Present",
       required: true
     },
 
     // =====================================
-    // ATTENDANCE METHOD
+    // 6. ATTENDANCE METHOD
     // =====================================
 
     attendanceMethod: {
       type: String,
-      enum: ["QR", "Manual", "Face"],
+      enum: {
+        values: [
+          "QR",
+          "Manual",
+          "Face"
+        ],
+        message: "Invalid attendance method"
+      },
       default: "QR",
       required: true
     },
 
     // =====================================
-    // MARKED DATE
+    // 7. MARKED DATE
     // =====================================
 
     markedAt: {
       type: Date,
       default: Date.now,
-      required: true
+      required: true,
+      validate: {
+        validator: function (value) {
+          return (
+            value instanceof Date &&
+            !Number.isNaN(value.getTime())
+          );
+        },
+        message: "Invalid attendance date"
+      }
     }
   },
   {
@@ -79,9 +109,38 @@ const attendanceSchema = new mongoose.Schema(
   }
 );
 
-// =====================================
-// 1. DUPLICATE ATTENDANCE PREVENTION
-// =====================================
+// ========================================
+// PRE-VALIDATION
+// ========================================
+
+attendanceSchema.pre("validate", function () {
+
+  // =====================================
+  // NORMALIZE ATTENDANCE STATUS
+  // =====================================
+
+  if (typeof this.status === "string") {
+    this.status = this.status.trim();
+  }
+
+  // =====================================
+  // NORMALIZE ATTENDANCE METHOD
+  // =====================================
+
+  if (typeof this.attendanceMethod === "string") {
+    this.attendanceMethod =
+      this.attendanceMethod.trim();
+  }
+});
+
+// ========================================
+// INDEX 1: DUPLICATE ATTENDANCE PREVENTION
+// ========================================
+//
+// One student can have only one attendance
+// record for one class session.
+//
+// Historical records must never be deleted.
 
 attendanceSchema.index(
   {
@@ -94,9 +153,9 @@ attendanceSchema.index(
   }
 );
 
-// =====================================
-// 2. STUDENT ATTENDANCE HISTORY
-// =====================================
+// ========================================
+// INDEX 2: STUDENT ATTENDANCE HISTORY
+// ========================================
 
 attendanceSchema.index(
   {
@@ -108,9 +167,24 @@ attendanceSchema.index(
   }
 );
 
-// =====================================
-// 3. COURSE ATTENDANCE ANALYTICS
-// =====================================
+// ========================================
+// INDEX 3: STUDENT STATUS ANALYTICS
+// ========================================
+
+attendanceSchema.index(
+  {
+    student: 1,
+    status: 1,
+    markedAt: -1
+  },
+  {
+    name: "student_attendance_analytics"
+  }
+);
+
+// ========================================
+// INDEX 4: COURSE ATTENDANCE ANALYTICS
+// ========================================
 
 attendanceSchema.index(
   {
@@ -123,9 +197,9 @@ attendanceSchema.index(
   }
 );
 
-// =====================================
-// 4. TEACHER ATTENDANCE REPORT
-// =====================================
+// ========================================
+// INDEX 5: TEACHER ATTENDANCE REPORT
+// ========================================
 
 attendanceSchema.index(
   {
@@ -137,9 +211,9 @@ attendanceSchema.index(
   }
 );
 
-// =====================================
-// 5. CLASS SESSION ATTENDANCE
-// =====================================
+// ========================================
+// INDEX 6: CLASS SESSION ATTENDANCE
+// ========================================
 
 attendanceSchema.index(
   {
@@ -151,9 +225,9 @@ attendanceSchema.index(
   }
 );
 
-// =====================================
-// MODEL
-// =====================================
+// ========================================
+// MODEL EXPORT
+// ========================================
 
 const Attendance =
   mongoose.models.Attendance ||

@@ -1,9 +1,16 @@
+
 import mongoose from "mongoose";
+
+// ========================================
+// ENROLLMENT SCHEMA
+// CSTU SMART ATTENDANCE
+// ========================================
 
 const enrollmentSchema = new mongoose.Schema(
   {
+
     // =====================================
-    // STUDENT REFERENCE
+    // 1. STUDENT REFERENCE
     // =====================================
 
     student: {
@@ -13,7 +20,7 @@ const enrollmentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // COURSE REFERENCE
+    // 2. COURSE REFERENCE
     // =====================================
 
     course: {
@@ -23,22 +30,34 @@ const enrollmentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // ENROLLMENT DATE
+    // 3. ENROLLMENT DATE
     // =====================================
 
     enrollmentDate: {
       type: Date,
       default: Date.now,
-      required: true
+      required: [true, "Enrollment date is required"],
+      validate: {
+        validator: function (value) {
+          return value instanceof Date &&
+            !Number.isNaN(value.getTime());
+        },
+        message: "Invalid enrollment date"
+      }
     },
 
     // =====================================
-    // ENROLLMENT STATUS
+    // 4. ENROLLMENT STATUS
     // =====================================
+    // true  = Currently enrolled
+    // false = Historical / inactive enrollment
+    //
+    // Never delete historical enrollment records.
 
     isActive: {
       type: Boolean,
-      default: true
+      default: true,
+      required: true
     }
   },
   {
@@ -46,9 +65,14 @@ const enrollmentSchema = new mongoose.Schema(
   }
 );
 
-// =====================================
-// 1. DUPLICATE ENROLLMENT PREVENTION
-// =====================================
+// ========================================
+// INDEX 1: PREVENT DUPLICATE ENROLLMENT
+// ========================================
+//
+// One student can have only one enrollment
+// document for a particular course.
+//
+// Existing enrollment can be reactivated.
 
 enrollmentSchema.index(
   {
@@ -56,31 +80,56 @@ enrollmentSchema.index(
     course: 1
   },
   {
-    unique: true
+    unique: true,
+    name: "unique_student_course_enrollment"
   }
 );
 
-// =====================================
-// 2. COURSE ENROLLMENT SEARCH
-// =====================================
+// ========================================
+// INDEX 2: COURSE ENROLLMENT SEARCH
+// ========================================
 
-enrollmentSchema.index({
-  course: 1,
-  isActive: 1
-});
+enrollmentSchema.index(
+  {
+    course: 1,
+    isActive: 1
+  },
+  {
+    name: "course_active_enrollment_lookup"
+  }
+);
 
-// =====================================
-// 3. STUDENT ENROLLMENT SEARCH
-// =====================================
+// ========================================
+// INDEX 3: STUDENT ENROLLMENT SEARCH
+// ========================================
 
-enrollmentSchema.index({
-  student: 1,
-  isActive: 1
-});
+enrollmentSchema.index(
+  {
+    student: 1,
+    isActive: 1
+  },
+  {
+    name: "student_active_enrollment_lookup"
+  }
+);
 
-// =====================================
-// MODEL
-// =====================================
+// ========================================
+// INDEX 4: STUDENT ENROLLMENT HISTORY
+// ========================================
+
+enrollmentSchema.index(
+  {
+    student: 1,
+    createdAt: -1
+  },
+  {
+    name: "student_enrollment_history_lookup"
+  }
+);
+
+// ========================================
+// MODEL EXPORT
+// ========================================
 
 const Enrollment =
   mongoose.models.Enrollment ||

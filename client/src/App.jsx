@@ -10,8 +10,14 @@ import {
 // ========================================
 
 import RoleLogin from "./pages/RoleLogin";
-import ProtectedRoute from "./components/ProtectedRoute";
 import Registration from "./pages/Registration";
+import ProtectedRoute from "./components/ProtectedRoute";
+
+// ========================================
+// COMMON PAGES
+// ========================================
+
+import NotFound from "./pages/NotFound";
 
 // ========================================
 // ADMIN PAGES
@@ -24,13 +30,13 @@ import CourseManagement from "./pages/CourseManagement";
 import EnrollmentManagement from "./pages/EnrollmentManagement";
 import AdminAnalytics from "./pages/AdminAnalytics";
 import DepartmentManagement from "./pages/DepartmentManagement";
+import CurriculumManagement from "./pages/CurriculumManagement";
+import AcademicBatchManagement from "./pages/AcademicBatchManagement";
 import AttendanceReports from "./pages/AttendanceReports";
 import RoutineManagement from "./pages/RoutineManagement";
 import RegistrationApprovals from "./pages/RegistrationApprovals";
 import AdminAttendanceCorrections from "./pages/AdminAttendanceCorrections";
 import LowAttendanceStudents from "./pages/LowAttendanceStudents";
-
-// NEW: NOTIFICATION MANAGEMENT
 import AdminNotifications from "./pages/AdminNotifications";
 
 // ========================================
@@ -52,6 +58,9 @@ import StudentQRScanner from "./pages/StudentQRScanner";
 import StudentAttendanceAnalytics from "./pages/StudentAttendanceAnalytics";
 import StudentAttendanceCorrection from "./pages/StudentAttendanceCorrection";
 
+// ========================================
+// MAIN APP
+// ========================================
 
 function App() {
   return (
@@ -176,6 +185,24 @@ function App() {
         />
 
         <Route
+          path="/admin/curricula"
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <CurriculumManagement />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/academic-batches"
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <AcademicBatchManagement />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
           path="/admin/reports"
           element={
             <ProtectedRoute allowedRoles={["admin"]}>
@@ -218,7 +245,7 @@ function App() {
         <Route
           path="/teacher/attendance"
           element={
-            <ProtectedRoute allowedRoles={["teacher", "admin"]}>
+            <ProtectedRoute allowedRoles={["teacher"]}>
               <TeacherQRAttendance />
             </ProtectedRoute>
           }
@@ -297,7 +324,7 @@ function App() {
 
         <Route
           path="*"
-          element={<Navigate to="/login" replace />}
+          element={<NotFound />}
         />
 
       </Routes>

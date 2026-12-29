@@ -1,61 +1,82 @@
+
 import mongoose from "mongoose";
+
+// ========================================
+// CLASS SESSION SCHEMA
+// CSTU SMART ATTENDANCE
+// ========================================
 
 const classSessionSchema = new mongoose.Schema(
   {
+
     // =====================================
-    // COURSE
+    // 1. COURSE
     // =====================================
 
     course: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Course",
-      required: true
+      required: [true, "Course is required"]
     },
 
     // =====================================
-    // TEACHER
+    // 2. TEACHER
     // =====================================
 
     teacher: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Teacher",
-      required: true
+      required: [true, "Teacher is required"]
     },
 
     // =====================================
-    // SESSION TITLE
+    // 3. SESSION TITLE
     // =====================================
 
     sessionTitle: {
       type: String,
       trim: true,
-      default: ""
+      default: "",
+      maxlength: [
+        200,
+        "Session title cannot exceed 200 characters"
+      ]
     },
 
     // Backward compatibility
     topic: {
       type: String,
       trim: true,
-      default: ""
+      default: "",
+      maxlength: [
+        200,
+        "Topic cannot exceed 200 characters"
+      ]
     },
 
     // =====================================
-    // CLASS DATE
+    // 4. CLASS DATE
     // =====================================
 
     date: {
       type: Date,
-      default: Date.now
+      default: Date.now,
+      required: true
     },
 
     // =====================================
-    // CLASS TIME
+    // 5. CLASS START TIME
     // =====================================
 
     startTime: {
       type: Date,
-      default: Date.now
+      default: Date.now,
+      required: true
     },
+
+    // =====================================
+    // 6. CLASS END TIME
+    // =====================================
 
     endTime: {
       type: Date,
@@ -63,29 +84,51 @@ const classSessionSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // CLASSROOM
+    // 7. CLASSROOM
     // =====================================
 
     room: {
       type: String,
       trim: true,
-      default: ""
+      default: "",
+      maxlength: [
+        100,
+        "Room cannot exceed 100 characters"
+      ]
     },
 
     // =====================================
-    // QR VERSION CONTROL
+    // 8. QR VERSION CONTROL
     // =====================================
+    // Version increases when a new QR token
+    // is generated or an existing QR is invalidated.
 
     qrVersion: {
       type: Number,
       default: 0,
-      min: 0
+      min: [
+        0,
+        "QR version cannot be negative"
+      ],
+      validate: {
+        validator: Number.isInteger,
+        message: "QR version must be an integer"
+      }
     },
+
+    // =====================================
+    // 9. QR TOKEN
+    // =====================================
 
     qrToken: {
       type: String,
-      default: null
+      default: null,
+      select: false
     },
+
+    // =====================================
+    // 10. QR EXPIRY
+    // =====================================
 
     qrExpiresAt: {
       type: Date,
@@ -93,17 +136,20 @@ const classSessionSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // SESSION STATUS
+    // 11. SESSION STATUS
     // =====================================
 
     status: {
       type: String,
-      enum: [
-        "Scheduled",
-        "Active",
-        "Completed",
-        "Cancelled"
-      ],
+      enum: {
+        values: [
+          "Scheduled",
+          "Active",
+          "Completed",
+          "Cancelled"
+        ],
+        message: "Invalid class session status"
+      },
       default: "Scheduled"
     }
   },
@@ -112,11 +158,16 @@ const classSessionSchema = new mongoose.Schema(
   }
 );
 
-// =====================================
-// BACKWARD COMPATIBILITY
-// =====================================
+// ========================================
+// PRE-VALIDATION
+// ========================================
 
 classSessionSchema.pre("validate", function () {
+
+  // =====================================
+  // 1. SESSION TITLE SYNCHRONIZATION
+  // =====================================
+
   if (!this.sessionTitle && this.topic) {
     this.sessionTitle = this.topic;
   }
@@ -124,11 +175,82 @@ classSessionSchema.pre("validate", function () {
   if (!this.topic && this.sessionTitle) {
     this.topic = this.sessionTitle;
   }
+
+  if (this.sessionTitle) {
+    this.sessionTitle = this.sessionTitle.trim();
+  }
+
+  if (this.topic) {
+    this.topic = this.topic.trim();
+  }
+
+  // =====================================
+  // 2. NORMALIZE ROOM
+  // =====================================
+
+  if (this.room) {
+    this.room = this.room.trim();
+  }
+
+  // =====================================
+  // 3. VALIDATE CLASS TIMING
+  // =====================================
+
+  if (
+    this.startTime &&
+    this.endTime &&
+    this.endTime <= this.startTime
+  ) {
+    this.invalidate(
+      "endTime",
+      "Class end time must be later than start time."
+    );
+  }
+
+  // =====================================
+  // 4. VALIDATE QR INFORMATION
+  // =====================================
+
+  const hasQrToken = Boolean(this.qrToken);
+  const hasQrExpiry = Boolean(this.qrExpiresAt);
+
+  // Token and expiry must exist together.
+  if (hasQrToken !== hasQrExpiry) {
+    this.invalidate(
+      "qrToken",
+      "QR token and expiry must be provided together."
+    );
+  }
+
+  // Active sessions must have valid QR information.
+  if (
+    this.status === "Active" &&
+    (!hasQrToken || !hasQrExpiry)
+  ) {
+    this.invalidate(
+      "qrToken",
+      "An active session requires a QR token and expiry."
+    );
+  }
+
+  // =====================================
+  // 5. VALIDATE QR VERSION
+  // =====================================
+
+  if (
+    !Number.isInteger(this.qrVersion) ||
+    this.qrVersion < 0
+  ) {
+    this.invalidate(
+      "qrVersion",
+      "QR version must be a non-negative integer."
+    );
+  }
 });
 
-// =====================================
-// 1. COURSE SESSION HISTORY
-// =====================================
+// ========================================
+// INDEX 1: COURSE SESSION HISTORY
+// ========================================
 
 classSessionSchema.index(
   {
@@ -140,9 +262,9 @@ classSessionSchema.index(
   }
 );
 
-// =====================================
-// 2. TEACHER SESSION FILTERING
-// =====================================
+// ========================================
+// INDEX 2: TEACHER SESSION FILTERING
+// ========================================
 
 classSessionSchema.index(
   {
@@ -154,9 +276,9 @@ classSessionSchema.index(
   }
 );
 
-// =====================================
-// 3. SESSION STATUS & TIME
-// =====================================
+// ========================================
+// INDEX 3: SESSION STATUS & TIME
+// ========================================
 
 classSessionSchema.index(
   {
@@ -168,9 +290,9 @@ classSessionSchema.index(
   }
 );
 
-// =====================================
-// MODEL
-// =====================================
+// ========================================
+// MODEL EXPORT
+// ========================================
 
 const ClassSession =
   mongoose.models.ClassSession ||

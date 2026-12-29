@@ -1,9 +1,15 @@
+
 import mongoose from "mongoose";
+
+// ========================================
+// NOTIFICATION SCHEMA
+// ========================================
 
 const notificationSchema = new mongoose.Schema(
   {
+
     // =====================================
-    // NOTIFICATION RECIPIENT
+    // 1. NOTIFICATION RECIPIENT
     // =====================================
 
     recipient: {
@@ -13,66 +19,88 @@ const notificationSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // TARGET ROLE
+    // 2. TARGET ROLE
     // =====================================
 
     targetRole: {
       type: String,
-      enum: ["admin", "teacher", "student", "all"],
+      enum: {
+        values: [
+          "admin",
+          "teacher",
+          "student",
+          "all"
+        ],
+        message: "Invalid notification target role"
+      },
       default: "all"
     },
 
     // =====================================
-    // NOTIFICATION TITLE
+    // 3. NOTIFICATION TITLE
     // =====================================
 
     title: {
       type: String,
-      required: true,
+      required: [true, "Notification title is required"],
       trim: true,
-      maxlength: 200
+      minlength: [2, "Title must be at least 2 characters"],
+      maxlength: [
+        200,
+        "Title cannot exceed 200 characters"
+      ]
     },
 
     // =====================================
-    // NOTIFICATION MESSAGE
+    // 4. NOTIFICATION MESSAGE
     // =====================================
 
     message: {
       type: String,
-      required: true,
+      required: [true, "Notification message is required"],
       trim: true,
-      maxlength: 5000
+      minlength: [1, "Message cannot be empty"],
+      maxlength: [
+        5000,
+        "Message cannot exceed 5000 characters"
+      ]
     },
 
     // =====================================
-    // NOTIFICATION TYPE
+    // 5. NOTIFICATION TYPE
     // =====================================
 
     type: {
       type: String,
-      enum: [
-        "General",
-        "Attendance",
-        "Routine",
-        "Exam",
-        "Warning",
-        "System",
-        "LowAttendance",
-        "CriticalAttendance",
-        "Correction",
-        "Registration",
-        "ClassReminder"
-      ],
+
+      enum: {
+        values: [
+          "General",
+          "Attendance",
+          "Routine",
+          "Exam",
+          "Warning",
+          "System",
+          "LowAttendance",
+          "CriticalAttendance",
+          "Correction",
+          "Registration",
+          "ClassReminder"
+        ],
+        message: "Invalid notification type"
+      },
+
       default: "General"
     },
 
     // =====================================
-    // READ STATUS
+    // 6. READ STATUS
     // =====================================
 
     isRead: {
       type: Boolean,
-      default: false
+      default: false,
+      required: true
     },
 
     readAt: {
@@ -81,12 +109,13 @@ const notificationSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // EMAIL STATUS
+    // 7. EMAIL STATUS
     // =====================================
 
     emailSent: {
       type: Boolean,
-      default: false
+      default: false,
+      required: true
     },
 
     emailSentAt: {
@@ -95,24 +124,75 @@ const notificationSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // FRONTEND LINK
+    // 8. FRONTEND LINK
     // =====================================
 
     link: {
       type: String,
       trim: true,
       default: "",
-      maxlength: 500
+      maxlength: [
+        500,
+        "Notification link cannot exceed 500 characters"
+      ]
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    versionKey: false
   }
 );
 
-// =====================================
-// 1. USER NOTIFICATION HISTORY
-// =====================================
+// ========================================
+// PRE-VALIDATION
+// ========================================
+
+notificationSchema.pre("validate", function () {
+
+  // =====================================
+  // READ STATUS VALIDATION
+  // =====================================
+
+  if (this.isRead && !this.readAt) {
+    this.readAt = new Date();
+  }
+
+  if (!this.isRead) {
+    this.readAt = null;
+  }
+
+  // =====================================
+  // EMAIL STATUS VALIDATION
+  // =====================================
+
+  if (this.emailSent && !this.emailSentAt) {
+    this.emailSentAt = new Date();
+  }
+
+  if (!this.emailSent) {
+    this.emailSentAt = null;
+  }
+
+  // =====================================
+  // RECIPIENT AND ROLE VALIDATION
+  // =====================================
+
+  // A notification can be:
+  // 1. Personal: recipient is provided.
+  // 2. Role-based: recipient is null and targetRole
+  //    identifies the intended audience.
+
+  if (this.recipient && this.targetRole === "all") {
+    this.invalidate(
+      "targetRole",
+      "Personal notifications should not target all roles."
+    );
+  }
+});
+
+// ========================================
+// INDEX 1: USER NOTIFICATION HISTORY
+// ========================================
 
 notificationSchema.index(
   {
@@ -124,9 +204,9 @@ notificationSchema.index(
   }
 );
 
-// =====================================
-// 2. UNREAD NOTIFICATIONS
-// =====================================
+// ========================================
+// INDEX 2: UNREAD NOTIFICATIONS
+// ========================================
 
 notificationSchema.index(
   {
@@ -139,9 +219,9 @@ notificationSchema.index(
   }
 );
 
-// =====================================
-// 3. ROLE-BASED NOTIFICATIONS
-// =====================================
+// ========================================
+// INDEX 3: ROLE-BASED NOTIFICATIONS
+// ========================================
 
 notificationSchema.index(
   {
@@ -153,9 +233,9 @@ notificationSchema.index(
   }
 );
 
-// =====================================
-// 4. EMAIL DELIVERY TRACKING
-// =====================================
+// ========================================
+// INDEX 4: EMAIL DELIVERY TRACKING
+// ========================================
 
 notificationSchema.index(
   {
@@ -167,12 +247,15 @@ notificationSchema.index(
   }
 );
 
-// =====================================
-// MODEL
-// =====================================
+// ========================================
+// MODEL EXPORT
+// ========================================
 
 const Notification =
   mongoose.models.Notification ||
-  mongoose.model("Notification", notificationSchema);
+  mongoose.model(
+    "Notification",
+    notificationSchema
+  );
 
 export default Notification;
