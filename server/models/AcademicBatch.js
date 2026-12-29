@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 // =====================================
@@ -14,8 +13,7 @@ const academicBatchSchema = new mongoose.Schema(
     department: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Department",
-      required: [true, "Department is required"],
-      index: true
+      required: [true, "Department is required"]
     },
 
     // =====================================
@@ -29,7 +27,6 @@ const academicBatchSchema = new mongoose.Schema(
       trim: true,
       minlength: [9, "Batch code must be 9 characters"],
       maxlength: [9, "Batch code must be 9 characters"],
-      uppercase: false,
       match: [
         /^\d{4}-\d{4}$/,
         "Batch code must follow YYYY-YYYY format."
@@ -88,18 +85,12 @@ const academicBatchSchema = new mongoose.Schema(
 
 academicBatchSchema.pre("validate", function () {
 
-  // =====================================
-  // NORMALIZE BATCH CODE
-  // =====================================
-
-  if (this.batchCode) {
-    this.batchCode = String(this.batchCode).trim();
+  // Normalize Batch Code
+  if (typeof this.batchCode === "string") {
+    this.batchCode = this.batchCode.trim();
   }
 
-  // =====================================
-  // VALIDATE YEAR SEQUENCE
-  // =====================================
-
+  // Validate Year Sequence
   if (
     Number.isInteger(this.startYear) &&
     Number.isInteger(this.endYear)
@@ -112,10 +103,7 @@ academicBatchSchema.pre("validate", function () {
     }
   }
 
-  // =====================================
-  // VALIDATE BATCH CODE AGAINST YEARS
-  // =====================================
-
+  // Validate Batch Code Against Years
   if (
     Number.isInteger(this.startYear) &&
     Number.isInteger(this.endYear) &&
@@ -132,10 +120,7 @@ academicBatchSchema.pre("validate", function () {
     }
   }
 
-  // =====================================
-  // VALIDATE DEPARTMENT OBJECT ID
-  // =====================================
-
+  // Validate Department ObjectId
   if (
     this.department &&
     !mongoose.isValidObjectId(this.department)
@@ -192,7 +177,7 @@ academicBatchSchema.index(
 );
 
 // =====================================
-// MODEL
+// MODEL EXPORT
 // =====================================
 
 const AcademicBatch =

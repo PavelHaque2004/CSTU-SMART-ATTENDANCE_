@@ -150,6 +150,35 @@ const getStudentAcademicInfo = (student) => ({
 });
 
 // =====================================================
+// ENROLLMENT RESPONSE HELPER
+// =====================================================
+
+const buildEnrollmentResponse = (result) => {
+  if (!result) {
+    return null;
+  }
+
+  return {
+    academicYear: result.academicYear ?? null,
+
+    semester: result.courseSemester ?? null,
+
+    matchedCourses: result.matchedCourses ?? 0,
+
+    enrolledCount:
+      result.enrolledCount ??
+      result.newEnrollmentCount ??
+      0,
+
+    reactivatedCount: result.reactivatedCount ?? 0,
+
+    alreadyActiveCount: result.alreadyActiveCount ?? 0,
+
+    deactivatedCount: result.deactivatedCount ?? 0
+  };
+};
+
+// =====================================================
 // VALIDATE ACTIVE DEPARTMENT
 // =====================================================
 
@@ -163,7 +192,7 @@ const findActiveDepartment = async (departmentCode) => {
 // =====================================================
 // VALIDATE ACTIVE ACADEMIC BATCH
 // Accepts MongoDB ID OR batchCode
-// Always returns the actual database document
+// Always returns actual database document
 // =====================================================
 
 const findActiveAcademicBatch = async (
@@ -340,7 +369,6 @@ export const registerStudent = async (req, res) => {
 
     // ================================================
     // VALIDATE CURRENT BATCH
-    // Accepts ID or batchCode
     // ================================================
 
     const batchDocument = await findActiveAcademicBatch(
@@ -355,7 +383,7 @@ export const registerStudent = async (req, res) => {
       );
     }
 
-    // Always store the actual batchCode
+    // Always store canonical batchCode
     const currentBatch = batchDocument.batchCode;
 
     // ================================================
@@ -426,7 +454,7 @@ export const registerStudent = async (req, res) => {
       admissionSession,
       session: admissionSession,
 
-      // Canonical current batch code
+      // Current academic batch
       currentBatch,
       batch: currentBatch,
 
@@ -436,7 +464,7 @@ export const registerStudent = async (req, res) => {
 
       academicStatus: "Active",
 
-      // Wait for admin approval
+      // Wait for Admin approval
       isActive: false
     });
 
@@ -1077,7 +1105,6 @@ export const approveRegistration = async (req, res) => {
 
       // ==============================================
       // VALIDATE CURRENT BATCH
-      // Accepts ID or batchCode
       // ==============================================
 
       const batchDocument = await findActiveAcademicBatch(
@@ -1092,7 +1119,6 @@ export const approveRegistration = async (req, res) => {
         );
       }
 
-      // Always normalize to actual batchCode
       const currentBatch = batchDocument.batchCode;
 
       // ==============================================
@@ -1124,11 +1150,11 @@ export const approveRegistration = async (req, res) => {
 
       profile.department = normalizedDepartment;
 
-      // Keep original admission session unchanged
+      // Original admission session remains unchanged
       profile.admissionSession = admissionSession;
       profile.session = admissionSession;
 
-      // Store canonical batch code
+      // Current academic batch
       profile.currentBatch = currentBatch;
       profile.batch = currentBatch;
 
@@ -1136,13 +1162,17 @@ export const approveRegistration = async (req, res) => {
       profile.academicSemester = academicSemester;
       profile.academicStatus = academicStatus;
 
+      // Keep profile inactive until enrollment succeeds
+      profile.isActive = false;
+
       await profile.save();
 
       // ==============================================
       // AUTOMATIC COURSE ENROLLMENT
-      // Historical enrollments must be preserved
       // ==============================================
 
+      // If enrollment fails, User remains pending.
+      // Admin can retry approval without deleting history.
       enrollmentResult = await autoEnrollStudent(
         profile._id
       );
@@ -1208,21 +1238,7 @@ export const approveRegistration = async (req, res) => {
           ? "Student approved and automatic enrollment completed"
           : "Teacher registration approved successfully",
 
-      enrollment: enrollmentResult
-        ? {
-            academicYear: enrollmentResult.academicYear,
-            semester: enrollmentResult.courseSemester,
-            matchedCourses: enrollmentResult.matchedCourses,
-            newEnrollmentCount:
-              enrollmentResult.newEnrollmentCount,
-            reactivatedCount:
-              enrollmentResult.reactivatedCount,
-            alreadyActiveCount:
-              enrollmentResult.alreadyActiveCount,
-            deactivatedCount:
-              enrollmentResult.deactivatedCount
-          }
-        : null
+      enrollment: buildEnrollmentResponse(enrollmentResult)
     });
 
   } catch (error) {

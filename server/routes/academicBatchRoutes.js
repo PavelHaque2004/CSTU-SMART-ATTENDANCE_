@@ -19,19 +19,16 @@ const router = express.Router();
 // ========================================
 
 // Registration page can access active batches
-// Example: GET /api/academic-batches/public/active?departmentId=ID
+// GET /api/academic-batches/public/active
 
 router.get(
   "/public/active",
-  (req, res, next) => {
-    req.query.isActive = "true";
-    next();
-  },
   getAcademicBatches
 );
 
 // ========================================
 // 2. AUTHENTICATION
+// All remaining routes require authentication
 // ========================================
 
 router.use(protect);
@@ -44,30 +41,47 @@ router.use(authorizeRoles("admin"));
 
 // ========================================
 // 4. CREATE BATCH
+// POST /api/academic-batches
 // ========================================
 
-router.post("/", createAcademicBatch);
+router.post(
+  "/",
+  createAcademicBatch
+);
 
 // ========================================
 // 5. GET ALL BATCHES
+// GET /api/academic-batches
 // ========================================
 
-router.get("/", getAcademicBatches);
+router.get(
+  "/",
+  getAcademicBatches
+);
 
 // ========================================
 // 6. GET SINGLE BATCH
+// GET /api/academic-batches/:id
 // ========================================
 
-router.get("/:id", getAcademicBatchById);
+router.get(
+  "/:id",
+  getAcademicBatchById
+);
 
 // ========================================
 // 7. UPDATE BATCH
+// PUT /api/academic-batches/:id
 // ========================================
 
-router.put("/:id", updateAcademicBatch);
+router.put(
+  "/:id",
+  updateAcademicBatch
+);
 
 // ========================================
 // 8. DEACTIVATE BATCH
+// PATCH /api/academic-batches/:id/deactivate
 // ========================================
 
 router.patch(
@@ -77,6 +91,7 @@ router.patch(
 
 // ========================================
 // 9. ACTIVATE BATCH
+// PATCH /api/academic-batches/:id/activate
 // ========================================
 
 router.patch(
@@ -86,10 +101,8 @@ router.patch(
 
 // ========================================
 // 10. BACKWARD COMPATIBILITY
+// DELETE = SOFT DEACTIVATION
 // ========================================
-
-// DELETE request performs soft deactivation.
-// It never permanently deletes a batch.
 
 router.delete(
   "/:id",

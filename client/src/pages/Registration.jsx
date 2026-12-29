@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { Link, useNavigate } from "react-router-dom";
@@ -12,7 +13,6 @@ import {
 } from "lucide-react";
 
 import CSTULogo from "../components/CSTULogo";
-
 import "./Registration.css";
 
 // ========================================
@@ -27,14 +27,16 @@ const API_BASE_URL =
 // ORIGINAL ADMISSION SESSION OPTIONS
 // ========================================
 
+const CURRENT_YEAR = new Date().getFullYear();
+
 const SESSION_OPTIONS = Array.from(
-  { length: 12 },
+  { length: CURRENT_YEAR - 2019 },
   (_, index) => {
     const startYear = 2020 + index;
 
     return `${startYear}-${startYear + 1}`;
   }
-);
+).reverse();
 
 // ========================================
 // SEMESTER OPTIONS
@@ -69,6 +71,22 @@ const getAcademicYear = (semester) => {
   }
 
   return Math.ceil(semesterNumber / 2);
+};
+
+// ========================================
+// GET ACADEMIC SEMESTER
+// ========================================
+
+const getAcademicSemester = (semester) => {
+  const semesterNumber = Number(
+    String(semester).match(/^\d+/)?.[0]
+  );
+
+  if (!semesterNumber) return "";
+
+  return semesterNumber % 2 === 0
+    ? "second"
+    : "first";
 };
 
 // ========================================
@@ -109,10 +127,6 @@ const initialForm = {
 function Registration() {
   const navigate = useNavigate();
 
-  // ========================================
-  // FORM STATE
-  // ========================================
-
   const [role, setRole] = useState("student");
 
   const [form, setForm] = useState(initialForm);
@@ -130,7 +144,7 @@ function Registration() {
     useState("");
 
   // ========================================
-  // ACADEMIC BATCH STATE
+  // BATCH STATE
   // ========================================
 
   const [batches, setBatches] = useState([]);
@@ -160,7 +174,6 @@ function Registration() {
     const loadDepartments = async () => {
       try {
         setDepartmentsLoading(true);
-
         setDepartmentError("");
 
         const response = await axios.get(
@@ -181,27 +194,24 @@ function Registration() {
           );
         }
 
-        const activeDepartments = departmentList.filter(
-          (department) =>
-            department &&
-            department.isActive === true &&
-            department.departmentCode &&
-            department.departmentName
+        setDepartments(
+          departmentList.filter(
+            (department) =>
+              department &&
+              department.isActive === true &&
+              department.departmentCode &&
+              department.departmentName
+          )
         );
-
-        setDepartments(activeDepartments);
 
       } catch (err) {
         if (!controller.signal.aborted) {
-          console.error(
-            "Department Loading Error:",
-            err
-          );
+          console.error("Department Error:", err);
 
           setDepartmentError(
             err.response?.data?.message ||
             err.message ||
-            "Failed to load departments. Please refresh."
+            "Failed to load departments."
           );
         }
 
@@ -214,13 +224,11 @@ function Registration() {
 
     loadDepartments();
 
-    return () => {
-      controller.abort();
-    };
+    return () => controller.abort();
   }, []);
 
   // ========================================
-  // LOAD ACTIVE BATCHES BY DEPARTMENT
+  // LOAD ACTIVE BATCHES
   // ========================================
 
   useEffect(() => {
@@ -231,7 +239,6 @@ function Registration() {
         setBatches([]);
         setBatchesLoading(false);
         setBatchError("");
-
         return;
       }
 
@@ -242,18 +249,13 @@ function Registration() {
 
       if (!selectedDepartment?._id) {
         setBatches([]);
-        setBatchError(
-          "Please select a valid department."
-        );
-
+        setBatchError("Please select a valid department.");
         return;
       }
 
       try {
         setBatchesLoading(true);
-
         setBatchError("");
-
         setBatches([]);
 
         const response = await axios.get(
@@ -271,7 +273,7 @@ function Registration() {
 
         if (!Array.isArray(batchList)) {
           throw new Error(
-            "Invalid academic batch response from server."
+            "Invalid academic batch response."
           );
         }
 
@@ -289,16 +291,13 @@ function Registration() {
 
         if (activeBatches.length === 0) {
           setBatchError(
-            "No active academic batches found for this department."
+            "No active batches available for this department."
           );
         }
 
       } catch (err) {
         if (!controller.signal.aborted) {
-          console.error(
-            "Academic Batch Loading Error:",
-            err.response?.data || err.message
-          );
+          console.error("Batch Loading Error:", err);
 
           setBatchError(
             err.response?.data?.message ||
@@ -316,9 +315,7 @@ function Registration() {
 
     loadBatches();
 
-    return () => {
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [form.department, departments, role]);
 
   // ========================================
@@ -344,8 +341,8 @@ function Registration() {
   const handleChange = (e) => {
     const { name, value } = e.target;
 
-    setForm((previousForm) => ({
-      ...previousForm,
+    setForm((previous) => ({
+      ...previous,
       [name]: value
     }));
 
@@ -359,16 +356,14 @@ function Registration() {
   const handleDepartmentChange = (e) => {
     const departmentCode = e.target.value;
 
-    setForm((previousForm) => ({
-      ...previousForm,
+    setForm((previous) => ({
+      ...previous,
       department: departmentCode,
       currentBatch: ""
     }));
 
     setBatches([]);
-
     setBatchError("");
-
     setError("");
   };
 
@@ -380,15 +375,10 @@ function Registration() {
     if (loading || success) return;
 
     setRole(selectedRole);
-
     setForm(initialForm);
-
     setBatches([]);
-
     setBatchError("");
-
     setError("");
-
     setSuccess("");
   };
 
@@ -408,24 +398,17 @@ function Registration() {
     // ========================================
 
     if (form.password.length < 8) {
-      setError(
-        "Password must be at least 8 characters."
-      );
-
+      setError("Password must be at least 8 characters.");
       return;
     }
 
     if (form.password.length > 72) {
-      setError(
-        "Password cannot exceed 72 characters."
-      );
-
+      setError("Password cannot exceed 72 characters.");
       return;
     }
 
     if (form.password !== form.confirmPassword) {
       setError("Passwords do not match.");
-
       return;
     }
 
@@ -439,15 +422,11 @@ function Registration() {
     );
 
     if (!selectedDepartment) {
-      setError(
-        "Please select a valid active department."
-      );
-
+      setError("Please select an active department.");
       return;
     }
 
     let endpoint = "";
-
     let payload = {};
 
     // ========================================
@@ -460,65 +439,36 @@ function Registration() {
         !form.studentId.trim() ||
         !form.email.trim() ||
         !form.phone.trim() ||
-        !form.department ||
         !form.currentBatch ||
         !form.semester ||
         !form.admissionSession
       ) {
-        setError(
-          "Please complete all student information."
-        );
-
+        setError("Please select or complete all student information.");
         return;
       }
-
-      // ======================================
-      // VALIDATE SELECTED ACADEMIC BATCH
-      // ======================================
 
       const selectedBatch = batches.find(
         (batch) =>
-          String(batch._id) ===
-          String(form.currentBatch)
+          String(batch._id) === String(form.currentBatch)
       );
 
       if (!selectedBatch) {
-        setError(
-          "Please select a valid active academic batch."
-        );
-
+        setError("Please select a valid active academic batch.");
         return;
       }
 
-      // ======================================
-      // ORIGINAL ADMISSION SESSION
-      // ======================================
-
-      if (
-        !SESSION_OPTIONS.includes(
-          form.admissionSession
-        )
-      ) {
-        setError(
-          "Please select a valid original admission session."
-        );
-
+      if (!SESSION_OPTIONS.includes(form.admissionSession)) {
+        setError("Please select a valid admission session.");
         return;
       }
 
-      // ======================================
-      // SEMESTER VALIDATION
-      // ======================================
+      const academicYear = getAcademicYear(form.semester);
 
-      const academicYear = getAcademicYear(
-        form.semester
-      );
+      const academicSemester =
+        getAcademicSemester(form.semester);
 
-      if (!academicYear) {
-        setError(
-          "Please select a valid semester."
-        );
-
+      if (!academicYear || !academicSemester) {
+        setError("Please select a valid semester.");
         return;
       }
 
@@ -526,27 +476,21 @@ function Registration() {
 
       payload = {
         name: form.name.trim(),
-
         studentId: form.studentId.trim(),
-
         email: form.email.trim().toLowerCase(),
-
         phone: form.phone.trim(),
-
         department: selectedDepartment.departmentCode,
 
-        // Send AcademicBatch MongoDB ID.
-        // Backend will resolve the actual batchCode.
-
+        // MongoDB AcademicBatch ID
         currentBatch: selectedBatch._id,
 
-        // Preserve original admission session.
-
+        // Original admission session
         admissionSession: form.admissionSession,
 
+        // Academic placement
         year: academicYear,
-
         semester: form.semester,
+        academicSemester,
 
         password: form.password
       };
@@ -561,13 +505,9 @@ function Registration() {
         !form.name.trim() ||
         !form.teacherId.trim() ||
         !form.email.trim() ||
-        !form.department ||
         !form.designation.trim()
       ) {
-        setError(
-          "Please complete all teacher information."
-        );
-
+        setError("Please complete all teacher information.");
         return;
       }
 
@@ -575,22 +515,16 @@ function Registration() {
 
       payload = {
         name: form.name.trim(),
-
         teacherId: form.teacherId.trim(),
-
         email: form.email.trim().toLowerCase(),
-
         department: selectedDepartment.departmentCode,
-
         designation: form.designation.trim(),
-
         password: form.password
       };
     }
 
     else {
       setError("Invalid registration role.");
-
       return;
     }
 
@@ -618,7 +552,6 @@ function Registration() {
       );
 
       setForm(initialForm);
-
       setBatches([]);
 
     } catch (err) {
@@ -627,25 +560,24 @@ function Registration() {
         err.response?.data || err.message
       );
 
-      let errorMessage =
+      let message =
         "Registration failed. Please try again.";
 
       if (err.response) {
-        errorMessage =
+        message =
           err.response.data?.message ||
           err.response.data?.error ||
-          errorMessage;
+          message;
 
       } else if (err.code === "ECONNABORTED") {
-        errorMessage =
-          "Request timeout. Please try again.";
+        message = "Request timeout. Please try again.";
 
       } else if (err.message === "Network Error") {
-        errorMessage =
+        message =
           "Unable to connect to server. Check your internet connection.";
       }
 
-      setError(errorMessage);
+      setError(message);
 
     } finally {
       setLoading(false);
@@ -653,7 +585,7 @@ function Registration() {
   };
 
   // ========================================
-  // REGISTRATION PAGE UI
+  // REGISTRATION UI
   // ========================================
 
   return (
@@ -661,30 +593,23 @@ function Registration() {
 
       <div className="registration-card">
 
-        {/* BACK TO LOGIN */}
-
         <Link
           to="/login"
           className="registration-back"
         >
           <ArrowLeft size={18} />
-
           Back to Login
         </Link>
 
-        {/* CSTU BRANDING */}
+        {/* BRANDING */}
 
         <div className="registration-brand">
 
           <div className="registration-logo-wrapper">
-
             <CSTULogo className="registration-logo" />
-
           </div>
 
-          <h1>
-            CSTU Smart Attendance
-          </h1>
+          <h1>CSTU Smart Attendance</h1>
 
           <p className="registration-university">
             Chandpur Science and Technology University
@@ -692,9 +617,7 @@ function Registration() {
 
           <div className="registration-divider"></div>
 
-          <h2>
-            Create Account
-          </h2>
+          <h2>Create Account</h2>
 
           <p className="registration-subtitle">
             Register for your university account
@@ -708,9 +631,7 @@ function Registration() {
 
           <button
             type="button"
-            className={
-              role === "student" ? "active" : ""
-            }
+            className={role === "student" ? "active" : ""}
             onClick={() => handleRoleChange("student")}
             disabled={loading || !!success}
           >
@@ -719,9 +640,7 @@ function Registration() {
 
           <button
             type="button"
-            className={
-              role === "teacher" ? "active" : ""
-            }
+            className={role === "teacher" ? "active" : ""}
             onClick={() => handleRoleChange("teacher")}
             disabled={loading || !!success}
           >
@@ -730,42 +649,25 @@ function Registration() {
 
         </div>
 
-        {/* ERROR MESSAGE */}
-
         {error && (
-          <div
-            className="registration-error"
-            role="alert"
-            aria-live="polite"
-          >
+          <div className="registration-error" role="alert">
             {error}
           </div>
         )}
 
-        {/* SUCCESS MESSAGE */}
-
         {success && (
-          <div
-            className="registration-success"
-            role="status"
-            aria-live="polite"
-          >
+          <div className="registration-success" role="status">
             {success}
-
             <br />
-
             Redirecting to Login...
           </div>
         )}
-
-        {/* REGISTRATION FORM */}
 
         <form onSubmit={handleSubmit}>
 
           {/* FULL NAME */}
 
           <div className="registration-field">
-
             <User size={18} />
 
             <input
@@ -779,17 +681,14 @@ function Registration() {
               required
               disabled={loading || !!success}
             />
-
           </div>
 
           {/* STUDENT ID / TEACHER ID */}
 
-          {role === "student" ? (
+          <div className="registration-field">
+            <BookOpen size={18} />
 
-            <div className="registration-field">
-
-              <BookOpen size={18} />
-
+            {role === "student" ? (
               <input
                 type="text"
                 name="studentId"
@@ -800,15 +699,7 @@ function Registration() {
                 required
                 disabled={loading || !!success}
               />
-
-            </div>
-
-          ) : (
-
-            <div className="registration-field">
-
-              <BookOpen size={18} />
-
+            ) : (
               <input
                 type="text"
                 name="teacherId"
@@ -819,15 +710,12 @@ function Registration() {
                 required
                 disabled={loading || !!success}
               />
-
-            </div>
-
-          )}
+            )}
+          </div>
 
           {/* EMAIL */}
 
           <div className="registration-field">
-
             <Mail size={18} />
 
             <input
@@ -841,15 +729,12 @@ function Registration() {
               required
               disabled={loading || !!success}
             />
-
           </div>
 
           {/* PHONE */}
 
           {role === "student" && (
-
             <div className="registration-field">
-
               <Phone size={18} />
 
               <input
@@ -863,15 +748,12 @@ function Registration() {
                 required
                 disabled={loading || !!success}
               />
-
             </div>
-
           )}
 
-          {/* DYNAMIC DEPARTMENT */}
+          {/* DEPARTMENT */}
 
           <div className="registration-field">
-
             <BookOpen size={18} />
 
             <select
@@ -886,38 +768,25 @@ function Registration() {
                 departments.length === 0
               }
             >
-
               <option value="">
                 {departmentsLoading
                   ? "Loading Departments..."
-                  : departments.length === 0
-                    ? "No Active Departments Available"
-                    : "Select Department"}
+                  : "Select Department"}
               </option>
 
               {departments.map((department) => (
-
                 <option
                   key={department._id}
                   value={department.departmentCode}
                 >
-                  {department.departmentName} (
-                  {department.departmentCode})
+                  {department.departmentName} ({department.departmentCode})
                 </option>
-
               ))}
-
             </select>
-
           </div>
 
-          {/* DEPARTMENT ERROR */}
-
           {departmentError && (
-            <div
-              className="registration-error"
-              role="alert"
-            >
+            <div className="registration-error" role="alert">
               {departmentError}
             </div>
           )}
@@ -925,13 +794,11 @@ function Registration() {
           {/* STUDENT ACADEMIC INFORMATION */}
 
           {role === "student" ? (
-
             <>
 
-              {/* CURRENT ACADEMIC BATCH */}
+              {/* CURRENT BATCH */}
 
               <div className="registration-field">
-
                 <BookOpen size={18} />
 
                 <select
@@ -947,47 +814,58 @@ function Registration() {
                     batches.length === 0
                   }
                 >
-
                   <option value="">
                     {!form.department
                       ? "Select Department First"
                       : batchesLoading
                         ? "Loading Academic Batches..."
-                        : batches.length === 0
-                          ? "No Active Batches Available"
-                          : "Select Current Academic Batch"}
+                        : "Select Current Academic Batch"}
                   </option>
 
                   {batches.map((batch) => (
-
                     <option
                       key={batch._id}
                       value={batch._id}
                     >
                       {batch.batchCode}
                     </option>
-
                   ))}
-
                 </select>
-
               </div>
 
-              {/* BATCH ERROR */}
-
               {batchError && form.department && (
-                <div
-                  className="registration-error"
-                  role="alert"
-                >
+                <div className="registration-error" role="alert">
                   {batchError}
                 </div>
               )}
 
-              {/* CURRENT SEMESTER */}
+              {/* ORIGINAL ADMISSION SESSION */}
 
               <div className="registration-field">
+                <BookOpen size={18} />
 
+                <select
+                  name="admissionSession"
+                  value={form.admissionSession}
+                  onChange={handleChange}
+                  required
+                  disabled={loading || !!success}
+                >
+                  <option value="">
+                    Select Original Admission Session
+                  </option>
+
+                  {SESSION_OPTIONS.map((session) => (
+                    <option key={session} value={session}>
+                      {session}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* SEMESTER */}
+
+              <div className="registration-field">
                 <BookOpen size={18} />
 
                 <select
@@ -997,32 +875,22 @@ function Registration() {
                   required
                   disabled={loading || !!success}
                 >
-
                   <option value="">
                     Select Current Semester
                   </option>
 
                   {SEMESTER_OPTIONS.map((semester) => (
-
-                    <option
-                      key={semester}
-                      value={semester}
-                    >
+                    <option key={semester} value={semester}>
                       {semester}
                     </option>
-
                   ))}
-
                 </select>
-
               </div>
 
-              {/* AUTOMATIC ACADEMIC YEAR */}
+              {/* AUTOMATIC YEAR */}
 
               {form.semester && (
-
                 <div className="registration-field">
-
                   <BookOpen size={18} />
 
                   <input
@@ -1037,60 +905,22 @@ function Registration() {
                     readOnly
                     aria-label="Current Academic Year"
                   />
-
                 </div>
-
               )}
 
-              {/* ORIGINAL ADMISSION SESSION */}
-
-              <div className="registration-field">
-
-                <BookOpen size={18} />
-
-                <select
-                  name="admissionSession"
-                  value={form.admissionSession}
-                  onChange={handleChange}
-                  required
-                  disabled={loading || !!success}
-                >
-
-                  <option value="">
-                    Select Original Admission Session
-                  </option>
-
-                  {SESSION_OPTIONS.map((session) => (
-
-                    <option
-                      key={session}
-                      value={session}
-                    >
-                      {session}
-                    </option>
-
-                  ))}
-
-                </select>
-
-              </div>
-
               <p className="registration-notice">
-                Original Admission Session means the
-                academic session in which you first
-                enrolled at the university. Current
-                Academic Batch means the batch you
-                currently attend.
+                Original Admission Session is your first
+                university admission session. Current
+                Academic Batch is the batch you currently
+                attend.
               </p>
 
             </>
-
           ) : (
 
             /* TEACHER DESIGNATION */
 
             <div className="registration-field">
-
               <BookOpen size={18} />
 
               <input
@@ -1103,7 +933,6 @@ function Registration() {
                 required
                 disabled={loading || !!success}
               />
-
             </div>
 
           )}
@@ -1111,7 +940,6 @@ function Registration() {
           {/* PASSWORD */}
 
           <div className="registration-field">
-
             <Lock size={18} />
 
             <input
@@ -1126,13 +954,11 @@ function Registration() {
               required
               disabled={loading || !!success}
             />
-
           </div>
 
           {/* CONFIRM PASSWORD */}
 
           <div className="registration-field">
-
             <Lock size={18} />
 
             <input
@@ -1147,10 +973,9 @@ function Registration() {
               required
               disabled={loading || !!success}
             />
-
           </div>
 
-          {/* SUBMIT BUTTON */}
+          {/* SUBMIT */}
 
           <button
             type="submit"
@@ -1160,42 +985,38 @@ function Registration() {
               !!success ||
               departmentsLoading ||
               departments.length === 0 ||
-              (role === "student" &&
-                (!form.department ||
+              (
+                role === "student" &&
+                (
+                  !form.department ||
                   batchesLoading ||
-                  batches.length === 0))
+                  batches.length === 0
+                )
+              )
             }
           >
-
             {loading
               ? "Submitting..."
               : "Submit Registration"}
-
           </button>
 
         </form>
 
-        {/* ADMIN APPROVAL NOTICE */}
+        {/* APPROVAL NOTICE */}
 
         <div className="registration-notice">
-
           Your account will remain pending until an
           administrator approves your registration.
-
         </div>
 
         {/* FOOTER */}
 
         <div className="registration-footer">
-
-          <p>
-            CSTU Smart Attendance System
-          </p>
+          <p>CSTU Smart Attendance System</p>
 
           <span>
             Chandpur Science and Technology University
           </span>
-
         </div>
 
       </div>

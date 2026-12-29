@@ -14,8 +14,8 @@ import Curriculum from "../models/Curriculum.js";
 const isValidObjectId = (id) => {
   return (
     typeof id === "string" &&
-    /^[a-f\d]{24}$/i.test(id) &&
-    mongoose.isValidObjectId(id)
+    /^[a-fA-F0-9]{24}$/.test(id) &&
+    mongoose.Types.ObjectId.isValid(id)
   );
 };
 
@@ -72,6 +72,8 @@ const validateBatch = (data) => {
     return "Batch code must be in YYYY-YYYY format.";
   }
 
+  const normalizedCode = batchCode.trim();
+
   const start = Number(startYear);
   const end = Number(endYear);
 
@@ -87,7 +89,7 @@ const validateBatch = (data) => {
     return "Invalid batch years.";
   }
 
-  if (batchCode.trim() !== `${start}-${end}`) {
+  if (normalizedCode !== `${start}-${end}`) {
     return "Batch code does not match the provided years.";
   }
 
@@ -99,14 +101,21 @@ const validateBatch = (data) => {
 // ========================================
 
 const findActiveDepartment = async (departmentId) => {
+  if (!mongoose.isValidObjectId(departmentId)) {
+    return null;
+  }
+
   return Department.findOne({
     _id: departmentId,
     isActive: true
-  });
+  }).select(
+    "_id departmentCode departmentName isActive"
+  );
 };
 
 // ========================================
 // CHECK ALL BATCH REFERENCES
+// Never delete historical records
 // ========================================
 
 const hasBatchReferences = async (batch) => {
@@ -127,8 +136,12 @@ const hasBatchReferences = async (batch) => {
   const studentExists = await Student.exists({
     department: departmentCode,
     $or: [
-      { currentBatch: batch.batchCode },
-      { batch: batch.batchCode }
+      {
+        currentBatch: batch.batchCode
+      },
+      {
+        batch: batch.batchCode
+      }
     ]
   });
 
@@ -143,8 +156,12 @@ const hasBatchReferences = async (batch) => {
   const courseExists = await Course.exists({
     batch: batch.batchCode,
     $or: [
-      { department: departmentCode },
-      { targetDepartments: departmentCode }
+      {
+        department: departmentCode
+      },
+      {
+        targetDepartments: departmentCode
+      }
     ]
   });
 
@@ -207,8 +224,12 @@ const hasActiveBatchUsage = async (batch) => {
     batch: batch.batchCode,
     isActive: true,
     $or: [
-      { department: departmentCode },
-      { targetDepartments: departmentCode }
+      {
+        department: departmentCode
+      },
+      {
+        targetDepartments: departmentCode
+      }
     ]
   });
 
@@ -362,7 +383,9 @@ export const getAcademicBatches = async (req, res) => {
         });
       }
 
-      filter.department = departmentId;
+      filter.department = new mongoose.Types.ObjectId(
+        departmentId
+      );
     }
 
     // ========================================
@@ -381,7 +404,7 @@ export const getAcademicBatches = async (req, res) => {
     }
 
     // ========================================
-    // PUBLIC REQUEST:
+    // PUBLIC REQUEST
     // ONLY ACTIVE DEPARTMENT BATCHES
     // ========================================
 
@@ -397,7 +420,11 @@ export const getAcademicBatches = async (req, res) => {
 
       filter.department = {
         ...(departmentId
-          ? { $eq: new mongoose.Types.ObjectId(departmentId) }
+          ? {
+              $eq: new mongoose.Types.ObjectId(
+                departmentId
+              )
+            }
           : {}),
         $in: activeDepartments
       };
@@ -688,7 +715,8 @@ export const deactivateAcademicBatch = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Academic batch deactivated successfully.",
+      message:
+        "Academic batch deactivated successfully. Historical records have been preserved.",
       batch
     });
 
@@ -725,9 +753,12 @@ export const activateAcademicBatch = async (req, res) => {
       });
     }
 
-    // Department must also be active
+    // ========================================
+    // CHECK DEPARTMENT STATUS
+    // ========================================
+
     const department = await findActiveDepartment(
-      batch.department
+      String(batch.department)
     );
 
     if (!department) {
@@ -747,6 +778,10 @@ export const activateAcademicBatch = async (req, res) => {
         batch
       });
     }
+
+    // ========================================
+    // ACTIVATE BATCH
+    // ========================================
 
     batch.isActive = true;
 

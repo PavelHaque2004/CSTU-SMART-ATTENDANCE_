@@ -15,54 +15,74 @@ import authorizeRoles from "../middleware/roleAuth.js";
 const router = express.Router();
 
 // ========================================
-// AUTHENTICATION
+// 1. AUTHENTICATION
 // ========================================
 
 router.use(protect);
 
 // ========================================
-// ADMIN ONLY ROUTES
+// 2. ADMIN ONLY
 // ========================================
 
-// Create Curriculum
+router.use(authorizeRoles("admin"));
+
+// ========================================
+// 3. CREATE CURRICULUM
+// POST /api/curricula
+// ========================================
+
 router.post(
   "/",
-  authorizeRoles("admin"),
   createCurriculum
 );
 
-// Get All Curricula
+// ========================================
+// 4. GET ALL CURRICULA
+// GET /api/curricula
+// ========================================
+
 router.get(
   "/",
-  authorizeRoles("admin"),
   getCurricula
 );
 
-// Get Curriculum By ID
+// ========================================
+// 5. GET CURRICULUM BY ID
+// GET /api/curricula/:id
+// ========================================
+
 router.get(
   "/:id",
-  authorizeRoles("admin"),
   getCurriculumById
 );
 
-// Update Curriculum
+// ========================================
+// 6. UPDATE CURRICULUM
+// PUT /api/curricula/:id
+// ========================================
+
 router.put(
   "/:id",
-  authorizeRoles("admin"),
   updateCurriculum
 );
 
-// Deactivate Curriculum (Soft Delete)
+// ========================================
+// 7. DEACTIVATE CURRICULUM
+// PATCH /api/curricula/:id/deactivate
+// ========================================
+
 router.patch(
   "/:id/deactivate",
-  authorizeRoles("admin"),
   deactivateCurriculum
 );
 
-// Activate Curriculum
+// ========================================
+// 8. ACTIVATE CURRICULUM
+// PATCH /api/curricula/:id/activate
+// ========================================
+
 router.patch(
   "/:id/activate",
-  authorizeRoles("admin"),
   activateCurriculum
 );
 

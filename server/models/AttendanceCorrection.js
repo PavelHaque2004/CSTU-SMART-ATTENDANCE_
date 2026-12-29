@@ -8,7 +8,6 @@ import mongoose from "mongoose";
 
 const attendanceCorrectionSchema = new mongoose.Schema(
   {
-
     // =====================================
     // 1. STUDENT
     // =====================================
@@ -16,7 +15,8 @@ const attendanceCorrectionSchema = new mongoose.Schema(
     student: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Student",
-      required: [true, "Student reference is required"]
+      required: [true, "Student reference is required"],
+      immutable: true
     },
 
     // =====================================
@@ -26,7 +26,8 @@ const attendanceCorrectionSchema = new mongoose.Schema(
     attendance: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Attendance",
-      required: [true, "Attendance reference is required"]
+      required: [true, "Attendance reference is required"],
+      immutable: true
     },
 
     // =====================================
@@ -38,7 +39,8 @@ const attendanceCorrectionSchema = new mongoose.Schema(
       required: [true, "Correction reason is required"],
       trim: true,
       minlength: [5, "Reason must be at least 5 characters"],
-      maxlength: [1000, "Reason cannot exceed 1000 characters"]
+      maxlength: [1000, "Reason cannot exceed 1000 characters"],
+      immutable: true
     },
 
     // =====================================
@@ -55,7 +57,8 @@ const attendanceCorrectionSchema = new mongoose.Schema(
         ],
         message: "Invalid requested attendance status"
       },
-      required: [true, "Requested status is required"]
+      required: [true, "Requested status is required"],
+      immutable: true
     },
 
     // =====================================
@@ -87,7 +90,8 @@ const attendanceCorrectionSchema = new mongoose.Schema(
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    versionKey: false
   }
 );
 
@@ -95,35 +99,71 @@ const attendanceCorrectionSchema = new mongoose.Schema(
 // PRE-VALIDATION
 // ========================================
 
-attendanceCorrectionSchema.pre("validate", function () {
+attendanceCorrectionSchema.pre(
+  "validate",
+  function () {
 
-  // Normalize reason
-  if (this.reason) {
-    this.reason = this.reason.trim();
-  }
+    // Normalize reason
+    if (typeof this.reason === "string") {
+      this.reason = this.reason.trim();
+    }
 
-  // Reviewed requests must have a reviewer.
-  if (
-    this.status !== "Pending" &&
-    !this.reviewedBy
-  ) {
-    this.invalidate(
-      "reviewedBy",
-      "A reviewer is required for approved or rejected requests."
-    );
-  }
+    // Validate Student ID
+    if (
+      this.student &&
+      !mongoose.Types.ObjectId.isValid(this.student)
+    ) {
+      this.invalidate(
+        "student",
+        "Invalid student reference."
+      );
+    }
 
-  // Pending requests should not have a reviewer.
-  if (
-    this.status === "Pending" &&
-    this.reviewedBy
-  ) {
-    this.invalidate(
-      "reviewedBy",
-      "Pending requests cannot have a reviewer."
-    );
+    // Validate Attendance ID
+    if (
+      this.attendance &&
+      !mongoose.Types.ObjectId.isValid(this.attendance)
+    ) {
+      this.invalidate(
+        "attendance",
+        "Invalid attendance reference."
+      );
+    }
+
+    // Validate reviewer ID
+    if (
+      this.reviewedBy &&
+      !mongoose.Types.ObjectId.isValid(this.reviewedBy)
+    ) {
+      this.invalidate(
+        "reviewedBy",
+        "Invalid reviewer reference."
+      );
+    }
+
+    // Reviewed requests must have a reviewer
+    if (
+      this.status !== "Pending" &&
+      !this.reviewedBy
+    ) {
+      this.invalidate(
+        "reviewedBy",
+        "A reviewer is required for approved or rejected requests."
+      );
+    }
+
+    // Pending requests cannot have a reviewer
+    if (
+      this.status === "Pending" &&
+      this.reviewedBy
+    ) {
+      this.invalidate(
+        "reviewedBy",
+        "Pending requests cannot have a reviewer."
+      );
+    }
   }
-});
+);
 
 // ========================================
 // INDEX 1: STUDENT CORRECTION HISTORY
@@ -154,7 +194,7 @@ attendanceCorrectionSchema.index(
 );
 
 // ========================================
-// INDEX 3: ATTENDANCE-WISE CORRECTION LOOKUP
+// INDEX 3: ATTENDANCE-WISE LOOKUP
 // ========================================
 
 attendanceCorrectionSchema.index(
@@ -181,14 +221,13 @@ attendanceCorrectionSchema.index(
 );
 
 // ========================================
-// INDEX 5: PREVENT MULTIPLE PENDING REQUESTS
+// INDEX 5: PREVENT DUPLICATE PENDING REQUESTS
 // ========================================
 //
-// A student cannot create multiple pending
-// correction requests for the same attendance.
+// Same student cannot have multiple pending
+// requests for the same attendance.
 //
-// Approved and rejected historical requests
-// remain preserved.
+// Approved and Rejected requests are preserved.
 
 attendanceCorrectionSchema.index(
   {

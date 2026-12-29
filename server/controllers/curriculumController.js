@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 import Curriculum from "../models/Curriculum.js";
@@ -10,7 +9,6 @@ import Course from "../models/Course.js";
 // HELPERS
 // ========================================
 
-// Validate MongoDB ObjectId
 const isValidObjectId = (id) => {
   return (
     typeof id === "string" &&
@@ -58,7 +56,7 @@ const handleServerError = (res, error, message) => {
 // ========================================
 
 const validateDepartment = async (departmentId) => {
-  if (!isValidObjectId(departmentId)) {
+  if (!isValidObjectId(String(departmentId))) {
     return null;
   }
 
@@ -73,7 +71,10 @@ const validateDepartment = async (departmentId) => {
 // ========================================
 
 const validateBatch = async (departmentId, batchId) => {
-  if (!isValidObjectId(batchId)) {
+  if (
+    !isValidObjectId(String(departmentId)) ||
+    !isValidObjectId(String(batchId))
+  ) {
     return null;
   }
 
@@ -149,10 +150,8 @@ export const createCurriculum = async (req, res) => {
       });
     }
 
-    // Validate Department ID
-    const departmentData = await validateDepartment(
-      department
-    );
+    // Validate Department
+    const departmentData = await validateDepartment(department);
 
     if (!departmentData) {
       return res.status(404).json({
@@ -161,7 +160,7 @@ export const createCurriculum = async (req, res) => {
       });
     }
 
-    // Validate Batch ObjectId
+    // Validate Effective Batch
     const batch = await validateBatch(
       department,
       effectiveFromBatch
@@ -176,15 +175,10 @@ export const createCurriculum = async (req, res) => {
     }
 
     // Normalize values
-    const normalizedCode = curriculumCode
-      .trim()
-      .toUpperCase();
-
+    const normalizedCode = curriculumCode.trim().toUpperCase();
     const normalizedName = curriculumName.trim();
-
     const normalizedVersion = version.trim();
 
-    // Basic validation
     if (
       !normalizedCode ||
       !normalizedName ||
@@ -199,7 +193,7 @@ export const createCurriculum = async (req, res) => {
 
     // Check duplicate curriculum
     const existing = await Curriculum.findOne({
-      department,
+      department: departmentData._id,
       curriculumCode: normalizedCode,
       version: normalizedVersion
     });
@@ -213,7 +207,7 @@ export const createCurriculum = async (req, res) => {
 
     // Create Curriculum
     const curriculum = await Curriculum.create({
-      department,
+      department: departmentData._id,
       curriculumCode: normalizedCode,
       curriculumName: normalizedName,
       version: normalizedVersion,
@@ -222,10 +216,7 @@ export const createCurriculum = async (req, res) => {
       isActive: true
     });
 
-    await populateCurriculum(
-      Curriculum.findById(curriculum._id)
-    );
-
+    // Populate created curriculum
     const populatedCurriculum = await populateCurriculum(
       Curriculum.findById(curriculum._id)
     ).lean();
@@ -431,6 +422,7 @@ export const updateCurriculum = async (req, res) => {
       });
     }
 
+    // Normalize values
     const nextCode =
       curriculumCode !== undefined
         ? curriculumCode.trim().toUpperCase()
@@ -446,14 +438,16 @@ export const updateCurriculum = async (req, res) => {
         ? version.trim()
         : curriculum.version;
 
-    const currentBatchId =
-      curriculum.effectiveFromBatch.toString();
+    const currentBatchId = String(
+      curriculum.effectiveFromBatch || ""
+    );
 
     const nextBatchId =
       effectiveFromBatch !== undefined
         ? effectiveFromBatch.trim()
         : currentBatchId;
 
+    // Validate required values
     if (!nextCode || !nextName || !nextVersion) {
       return res.status(400).json({
         success: false,
@@ -490,10 +484,10 @@ export const updateCurriculum = async (req, res) => {
       }
     }
 
-    // Validate new Batch if changed
+    // Validate new Effective Batch
     if (nextBatchId !== currentBatchId) {
       const batch = await validateBatch(
-        curriculum.department.toString(),
+        String(curriculum.department),
         nextBatchId
       );
 
@@ -622,9 +616,9 @@ export const activateCurriculum = async (req, res) => {
       });
     }
 
-    // Department must be active
+    // Validate Department
     const department = await validateDepartment(
-      curriculum.department.toString()
+      String(curriculum.department)
     );
 
     if (!department) {
@@ -635,10 +629,10 @@ export const activateCurriculum = async (req, res) => {
       });
     }
 
-    // Effective Batch must be active
+    // Validate Effective Batch
     const batch = await validateBatch(
-      curriculum.department.toString(),
-      curriculum.effectiveFromBatch.toString()
+      String(curriculum.department),
+      String(curriculum.effectiveFromBatch || "")
     );
 
     if (!batch) {

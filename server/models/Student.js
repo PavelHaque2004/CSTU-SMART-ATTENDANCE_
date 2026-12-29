@@ -15,7 +15,10 @@ const VALID_SEMESTERS = [
   "8th Semester"
 ];
 
-const VALID_ACADEMIC_SEMESTERS = ["first", "second"];
+const VALID_ACADEMIC_SEMESTERS = [
+  "first",
+  "second"
+];
 
 const VALID_ACADEMIC_STATUSES = [
   "Active",
@@ -25,6 +28,17 @@ const VALID_ACADEMIC_STATUSES = [
   "Inactive"
 ];
 
+const SEMESTER_SUFFIXES = [
+  "st",
+  "nd",
+  "rd",
+  "th",
+  "th",
+  "th",
+  "th",
+  "th"
+];
+
 // ========================================
 // STUDENT SCHEMA
 // ========================================
@@ -32,7 +46,7 @@ const VALID_ACADEMIC_STATUSES = [
 const studentSchema = new mongoose.Schema(
   {
     // =====================================
-    // USER ACCOUNT
+    // 1. USER ACCOUNT
     // =====================================
 
     user: {
@@ -43,7 +57,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // BASIC INFORMATION
+    // 2. BASIC INFORMATION
     // =====================================
 
     studentId: {
@@ -79,7 +93,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // DEPARTMENT
+    // 3. DEPARTMENT
     // =====================================
 
     department: {
@@ -91,7 +105,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // ORIGINAL ADMISSION SESSION
+    // 4. ORIGINAL ADMISSION SESSION
     // IMMUTABLE
     // =====================================
 
@@ -103,7 +117,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // CURRENT ACADEMIC BATCH
+    // 5. CURRENT ACADEMIC BATCH
     // =====================================
 
     currentBatch: {
@@ -113,15 +127,17 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // LEGACY COMPATIBILITY FIELDS
+    // 6. LEGACY COMPATIBILITY FIELDS
     // =====================================
 
+    // Always mirrors currentBatch
     batch: {
       type: String,
       trim: true,
       default: ""
     },
 
+    // Always mirrors admissionSession
     session: {
       type: String,
       trim: true,
@@ -129,7 +145,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // CURRENT ACADEMIC YEAR
+    // 7. CURRENT ACADEMIC YEAR
     // =====================================
 
     year: {
@@ -140,7 +156,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // CURRENT ACADEMIC SEMESTER
+    // 8. CURRENT ACADEMIC SEMESTER
     // =====================================
 
     academicSemester: {
@@ -150,7 +166,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // LEGACY SEMESTER FORMAT
+    // 9. LEGACY SEMESTER FORMAT
     // =====================================
 
     semester: {
@@ -160,7 +176,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // ACADEMIC STATUS
+    // 10. ACADEMIC STATUS
     // =====================================
 
     academicStatus: {
@@ -171,7 +187,7 @@ const studentSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // PROFILE ACTIVATION
+    // 11. PROFILE ACTIVATION
     // =====================================
 
     isActive: {
@@ -190,140 +206,175 @@ const studentSchema = new mongoose.Schema(
 // PRE-VALIDATION
 // ========================================
 
-studentSchema.pre("validate", function (next) {
-  try {
-    // Normalize basic information
-    if (this.studentId) {
-      this.studentId = this.studentId.trim().toUpperCase();
+studentSchema.pre("validate", function () {
+
+  // =====================================
+  // 1. NORMALIZE BASIC INFORMATION
+  // =====================================
+
+  if (typeof this.studentId === "string") {
+    this.studentId = this.studentId.trim().toUpperCase();
+  }
+
+  if (typeof this.fullName === "string") {
+    this.fullName = this.fullName.trim();
+  }
+
+  if (typeof this.email === "string") {
+    this.email = this.email.trim().toLowerCase();
+  }
+
+  if (typeof this.phone === "string") {
+    this.phone = this.phone.trim();
+  }
+
+  if (typeof this.department === "string") {
+    this.department = this.department.trim().toUpperCase();
+  }
+
+  // =====================================
+  // 2. ORIGINAL ADMISSION SESSION
+  // =====================================
+
+  // Backward compatibility for new documents
+  if (
+    this.isNew &&
+    !this.admissionSession &&
+    typeof this.session === "string"
+  ) {
+    this.admissionSession = this.session.trim();
+  }
+
+  if (typeof this.admissionSession === "string") {
+    this.admissionSession = this.admissionSession.trim();
+
+    // Legacy session always represents
+    // original admission session.
+
+    this.session = this.admissionSession;
+  }
+
+  // =====================================
+  // 3. CURRENT ACADEMIC BATCH
+  // =====================================
+
+  // Backward compatibility
+  if (
+    !this.currentBatch &&
+    typeof this.batch === "string"
+  ) {
+    this.currentBatch = this.batch.trim();
+  }
+
+  if (typeof this.currentBatch === "string") {
+    this.currentBatch = this.currentBatch.trim();
+
+    // Keep legacy batch synchronized
+    // with current academic batch.
+
+    this.batch = this.currentBatch;
+  }
+
+  // =====================================
+  // 4. ACADEMIC SEMESTER NORMALIZATION
+  // =====================================
+
+  if (typeof this.academicSemester === "string") {
+    this.academicSemester =
+      this.academicSemester.trim().toLowerCase();
+  }
+
+  // =====================================
+  // 5. SEMESTER NORMALIZATION
+  // =====================================
+
+  if (typeof this.semester === "string") {
+    this.semester = this.semester.trim();
+
+    const semesterMatch = this.semester.match(
+      /^([1-8])(?:st|nd|rd|th)\s+semester$/i
+    );
+
+    if (semesterMatch) {
+      const semesterNumber = Number(semesterMatch[1]);
+
+      // Normalize semester format
+      this.semester =
+        `${semesterNumber}${SEMESTER_SUFFIXES[semesterNumber - 1]} Semester`;
+
+      // Calculate current academic year
+      this.year = Math.ceil(semesterNumber / 2);
+
+      // Calculate academic semester
+      this.academicSemester =
+        semesterNumber % 2 === 1
+          ? "first"
+          : "second";
     }
+  }
 
-    if (this.fullName) {
-      this.fullName = this.fullName.trim();
-    }
+  // =====================================
+  // 6. ACADEMIC YEAR VALIDATION
+  // =====================================
 
-    if (this.email) {
-      this.email = this.email.trim().toLowerCase();
-    }
+  if (
+    this.year !== undefined &&
+    this.year !== null &&
+    (
+      !Number.isInteger(this.year) ||
+      this.year < 1 ||
+      this.year > 4
+    )
+  ) {
+    this.invalidate(
+      "year",
+      "Academic year must be between 1 and 4."
+    );
+  }
 
-    if (this.department) {
-      this.department = this.department.trim().toUpperCase();
-    }
+  // =====================================
+  // 7. ACADEMIC SEMESTER VALIDATION
+  // =====================================
 
-    // =====================================
-    // ORIGINAL ADMISSION SESSION
-    // =====================================
+  if (
+    this.academicSemester &&
+    !VALID_ACADEMIC_SEMESTERS.includes(this.academicSemester)
+  ) {
+    this.invalidate(
+      "academicSemester",
+      "Academic semester must be first or second."
+    );
+  }
 
-    if (this.isNew) {
-      if (!this.admissionSession && this.session) {
-        this.admissionSession = this.session.trim();
-      }
-    }
+  // =====================================
+  // 8. ACADEMIC STATUS VALIDATION
+  // =====================================
 
-    if (this.admissionSession) {
-      this.admissionSession = this.admissionSession.trim();
-    }
-
-    // Legacy session always represents original admission session
-    if (this.admissionSession) {
-      this.session = this.admissionSession;
-    }
-
-    // =====================================
-    // CURRENT BATCH
-    // =====================================
-
-    if (!this.currentBatch && this.batch) {
-      this.currentBatch = this.batch.trim();
-    }
-
-    if (this.currentBatch) {
-      this.currentBatch = this.currentBatch.trim();
-      this.batch = this.currentBatch;
-    }
-
-    // =====================================
-    // SEMESTER NORMALIZATION
-    // =====================================
-
-    if (this.semester) {
-      this.semester = this.semester.trim();
-
-      const semesterMatch = this.semester.match(
-        /^([1-8])(st|nd|rd|th)\s+Semester$/i
-      );
-
-      if (semesterMatch) {
-        const semesterNumber = Number(semesterMatch[1]);
-
-        this.year = Math.ceil(semesterNumber / 2);
-
-        this.academicSemester =
-          semesterNumber % 2 === 1 ? "first" : "second";
-      }
-    }
-
-    // =====================================
-    // ACADEMIC YEAR VALIDATION
-    // =====================================
-
-    if (
-      this.year !== undefined &&
-      (!Number.isInteger(this.year) ||
-        this.year < 1 ||
-        this.year > 4)
-    ) {
-      this.invalidate(
-        "year",
-        "Academic year must be between 1 and 4."
-      );
-    }
-
-    // =====================================
-    // ACADEMIC SEMESTER VALIDATION
-    // =====================================
-
-    if (
-      this.academicSemester &&
-      !VALID_ACADEMIC_SEMESTERS.includes(this.academicSemester)
-    ) {
-      this.invalidate(
-        "academicSemester",
-        "Academic semester must be first or second."
-      );
-    }
-
-    // =====================================
-    // ACADEMIC STATUS VALIDATION
-    // =====================================
-
-    if (
-      this.academicStatus &&
-      !VALID_ACADEMIC_STATUSES.includes(this.academicStatus)
-    ) {
-      this.invalidate(
-        "academicStatus",
-        "Invalid academic status."
-      );
-    }
-
-    next();
-  } catch (error) {
-    next(error);
+  if (
+    this.academicStatus &&
+    !VALID_ACADEMIC_STATUSES.includes(this.academicStatus)
+  ) {
+    this.invalidate(
+      "academicStatus",
+      "Invalid academic status."
+    );
   }
 });
 
 // ========================================
-// INDEXES
+// INDEX 1: DEPARTMENT + CURRENT BATCH
 // ========================================
 
-// Department and current batch
 studentSchema.index({
   department: 1,
   currentBatch: 1,
   isActive: 1
 });
 
-// Current academic position
+// ========================================
+// INDEX 2: CURRENT ACADEMIC POSITION
+// ========================================
+
 studentSchema.index({
   department: 1,
   currentBatch: 1,
@@ -332,19 +383,28 @@ studentSchema.index({
   isActive: 1
 });
 
-// Original admission session
+// ========================================
+// INDEX 3: ORIGINAL ADMISSION SESSION
+// ========================================
+
 studentSchema.index({
   department: 1,
   admissionSession: 1
 });
 
-// Academic status and profile status
+// ========================================
+// INDEX 4: ACADEMIC STATUS
+// ========================================
+
 studentSchema.index({
   academicStatus: 1,
   isActive: 1
 });
 
-// Legacy compatibility
+// ========================================
+// INDEX 5: LEGACY COMPATIBILITY
+// ========================================
+
 studentSchema.index({
   session: 1,
   year: 1,

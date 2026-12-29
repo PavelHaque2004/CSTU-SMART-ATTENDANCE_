@@ -15,10 +15,7 @@ const autoEnrollStudent = async (studentId) => {
     // 1. VALIDATE STUDENT ID
     // =====================================
 
-    if (
-      !studentId ||
-      !mongoose.isValidObjectId(studentId)
-    ) {
+    if (!mongoose.isValidObjectId(String(studentId))) {
       throw new Error("Invalid Student ID");
     }
 
@@ -33,15 +30,12 @@ const autoEnrollStudent = async (studentId) => {
     }
 
     // =====================================
-    // 3. GET CURRENT ACADEMIC INFORMATION
+    // 3. GET ACADEMIC INFORMATION
     // =====================================
 
     const studentDepartment = String(
       student.department || ""
     ).trim().toUpperCase();
-
-    // Current Batch determines course eligibility.
-    // Original Admission Session is preserved.
 
     const currentBatch = String(
       student.currentBatch || student.batch || ""
@@ -60,7 +54,9 @@ const autoEnrollStudent = async (studentId) => {
     }
 
     if (!admissionSession) {
-      throw new Error("Original admission session is missing");
+      throw new Error(
+        "Original admission session is missing"
+      );
     }
 
     // =====================================
@@ -78,12 +74,12 @@ const autoEnrollStudent = async (studentId) => {
 
     if (!allowedStatuses.includes(academicStatus)) {
       throw new Error(
-        "Dropped out or inactive students cannot be automatically enrolled"
+        "Dropped out or inactive students cannot be enrolled"
       );
     }
 
     // =====================================
-    // 5. EXTRACT SEMESTER NUMBER
+    // 5. VALIDATE SEMESTER
     // =====================================
 
     const semesterMatch = String(
@@ -105,8 +101,13 @@ const autoEnrollStudent = async (studentId) => {
     );
 
     // =====================================
-    // 7. DETERMINE COURSE SEMESTER
+    // 7. DETERMINE ACADEMIC SEMESTER
     // =====================================
+
+    const academicSemester =
+      semesterNumber % 2 === 0
+        ? "second"
+        : "first";
 
     const courseSemester =
       semesterNumber % 2 === 0
@@ -133,7 +134,7 @@ const autoEnrollStudent = async (studentId) => {
 
     if (
       student.academicSemester &&
-      student.academicSemester !== courseSemester
+      student.academicSemester !== academicSemester
     ) {
       throw new Error(
         "Student academic semester does not match the selected semester"
@@ -143,14 +144,6 @@ const autoEnrollStudent = async (studentId) => {
     // =====================================
     // 10. FIND MATCHING COURSES
     // =====================================
-    //
-    // Course eligibility:
-    // Department + Current Batch + Year + Semester
-    //
-    // Admission Session is NOT used.
-    //
-    // Historical enrollment records are NOT deleted
-    // or automatically deactivated.
 
     const courseFilter = {
       targetDepartments: studentDepartment,
@@ -167,7 +160,7 @@ const autoEnrollStudent = async (studentId) => {
       .lean();
 
     // =====================================
-    // 11. HANDLE NO MATCHING COURSES
+    // 11. NO MATCHING COURSES
     // =====================================
 
     if (!courses.length) {
@@ -185,6 +178,8 @@ const autoEnrollStudent = async (studentId) => {
         studentSemester: student.semester,
 
         academicYear,
+
+        academicSemester,
 
         courseSemester,
 
@@ -242,7 +237,9 @@ const autoEnrollStudent = async (studentId) => {
     // =====================================
 
     let newEnrollmentCount = 0;
+
     let reactivatedCount = 0;
+
     let alreadyActiveCount = 0;
 
     courses.forEach((course) => {
@@ -262,13 +259,6 @@ const autoEnrollStudent = async (studentId) => {
     // =====================================
     // 15. CREATE OR REACTIVATE ENROLLMENTS
     // =====================================
-    //
-    // Unique index:
-    // { student, course }
-    //
-    // Existing enrollment is reactivated.
-    // New enrollment is inserted.
-    // Historical enrollment is never deleted.
 
     const operations = courses.map((course) => ({
       updateOne: {
@@ -317,13 +307,14 @@ const autoEnrollStudent = async (studentId) => {
 
       academicYear,
 
+      academicSemester,
+
       courseSemester,
 
       matchedCourses: courses.length,
 
       newEnrollmentCount,
 
-      // Compatibility with older controllers
       enrolledCount: newEnrollmentCount,
 
       reactivatedCount,
@@ -332,7 +323,8 @@ const autoEnrollStudent = async (studentId) => {
 
       totalActiveCourses: courses.length,
 
-      // No old enrollment is deactivated here.
+      // Old historical enrollments are not deactivated here.
+      // Student academic update workflow handles that separately.
       deactivatedCount: 0,
 
       message:

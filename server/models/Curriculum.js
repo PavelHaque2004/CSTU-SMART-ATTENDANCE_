@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 // ========================================
@@ -107,38 +106,28 @@ const curriculumSchema = new mongoose.Schema(
 
 curriculumSchema.pre("validate", function () {
 
-  // =====================================
-  // NORMALIZE CURRICULUM CODE
-  // =====================================
-
-  if (this.curriculumCode) {
+  // Normalize Curriculum Code
+  if (typeof this.curriculumCode === "string") {
     this.curriculumCode =
       this.curriculumCode.trim().toUpperCase();
   }
 
-  // =====================================
-  // NORMALIZE CURRICULUM NAME
-  // =====================================
-
-  if (this.curriculumName) {
+  // Normalize Curriculum Name
+  if (typeof this.curriculumName === "string") {
     this.curriculumName =
       this.curriculumName.trim();
   }
 
-  // =====================================
-  // NORMALIZE VERSION
-  // =====================================
-
-  if (this.version) {
-    this.version = this.version.trim();
+  // Normalize Version
+  if (typeof this.version === "string") {
+    this.version =
+      this.version.trim();
   }
 
-  // =====================================
-  // NORMALIZE DESCRIPTION
-  // =====================================
-
-  if (this.description) {
-    this.description = this.description.trim();
+  // Normalize Description
+  if (typeof this.description === "string") {
+    this.description =
+      this.description.trim();
   }
 });
 
@@ -194,9 +183,6 @@ curriculumSchema.index(
 
 const Curriculum =
   mongoose.models.Curriculum ||
-  mongoose.model(
-    "Curriculum",
-    curriculumSchema
-  );
+  mongoose.model("Curriculum", curriculumSchema);
 
 export default Curriculum;

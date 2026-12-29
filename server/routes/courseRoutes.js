@@ -19,6 +19,7 @@ const router = express.Router();
 
 // ========================================
 // AUTHENTICATION
+// All course routes require authentication
 // ========================================
 
 router.use(protect);
@@ -27,7 +28,7 @@ router.use(protect);
 // ADMIN ONLY ROUTES
 // ========================================
 
-// COURSE CATALOG
+// GET OFFICIAL COURSE CATALOG
 // GET /api/courses/catalog
 
 router.get(
@@ -36,7 +37,7 @@ router.get(
   getCourseCatalog
 );
 
-// COURSE STATISTICS
+// GET COURSE STATISTICS
 // GET /api/courses/stats
 
 router.get(

@@ -335,6 +335,7 @@ const validateCurriculum = async ({
   batch,
   year
 }) => {
+  // No curriculum selected
   if (!curriculumId) {
     return {
       valid: true,
@@ -342,6 +343,7 @@ const validateCurriculum = async ({
     };
   }
 
+  // Validate curriculum ID
   if (!isValidObjectId(String(curriculumId))) {
     return {
       valid: false,
@@ -349,13 +351,19 @@ const validateCurriculum = async ({
     };
   }
 
+  // Find active curriculum and populate references
   const curriculum = await Curriculum.findOne({
     _id: curriculumId,
     isActive: true
-  }).populate(
-    "department",
-    "departmentCode departmentName isActive"
-  );
+  })
+    .populate(
+      "department",
+      "departmentCode departmentName isActive"
+    )
+    .populate(
+      "effectiveFromBatch",
+      "batchCode startYear endYear department isActive"
+    );
 
   if (!curriculum) {
     return {
@@ -364,6 +372,7 @@ const validateCurriculum = async ({
     };
   }
 
+  // Validate curriculum department
   if (
     !curriculum.department ||
     !curriculum.department.isActive
@@ -374,25 +383,51 @@ const validateCurriculum = async ({
     };
   }
 
-  const effectiveBatchYear = Number(
-    String(curriculum.effectiveFromBatch).split("-")[0]
-  );
-
-  const selectedBatchYear = Number(
-    String(batch).split("-")[0]
-  );
+  // Validate effective batch reference
+  const effectiveBatch = curriculum.effectiveFromBatch;
 
   if (
-    !Number.isFinite(effectiveBatchYear) ||
-    !Number.isFinite(selectedBatchYear)
+    !effectiveBatch ||
+    !effectiveBatch.isActive
   ) {
     return {
       valid: false,
-      message: "Invalid curriculum or selected batch."
+      message:
+        "Curriculum effective batch is missing or inactive."
     };
   }
 
-  if (selectedBatchYear < effectiveBatchYear) {
+  // Effective batch must belong to curriculum department
+  if (
+    String(effectiveBatch.department) !==
+    String(curriculum.department._id)
+  ) {
+    return {
+      valid: false,
+      message:
+        "Curriculum effective batch does not belong to its department."
+    };
+  }
+
+  // Validate selected batch
+  const selectedBatch = await AcademicBatch.findOne({
+    batchCode: String(batch).trim(),
+    department: curriculum.department._id,
+    isActive: true
+  });
+
+  if (!selectedBatch) {
+    return {
+      valid: false,
+      message:
+        "Selected batch does not belong to the curriculum department or is inactive."
+    };
+  }
+
+  // Selected batch cannot be older than effective batch
+  if (
+    selectedBatch.startYear < effectiveBatch.startYear
+  ) {
     return {
       valid: false,
       message:
@@ -400,27 +435,14 @@ const validateCurriculum = async ({
     };
   }
 
-  const batchExists = await AcademicBatch.exists({
-    department: curriculum.department._id,
-    batchCode: String(batch).trim(),
-    isActive: true
-  });
-
-  if (!batchExists) {
-    return {
-      valid: false,
-      message:
-        "Selected batch does not belong to the curriculum department."
-    };
-  }
-
   return {
     valid: true,
     curriculum,
-    departmentCode: curriculum.department.departmentCode
+    departmentCode: curriculum.department.departmentCode,
+    effectiveBatch,
+    selectedBatch
   };
 };
-
 // ========================================
 // VALIDATE TEACHER
 // ========================================

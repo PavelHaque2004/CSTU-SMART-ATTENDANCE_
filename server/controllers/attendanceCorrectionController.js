@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 import Student from "../models/Student.js";
@@ -5,31 +6,44 @@ import Attendance from "../models/Attendance.js";
 import AttendanceCorrection from "../models/AttendanceCorrection.js";
 
 // ========================================
-// COMMON HELPERS
+// COMMON CONSTANTS
 // ========================================
 
-const ALLOWED_STATUSES = ["Present", "Absent", "Late"];
+const ALLOWED_STATUSES = [
+  "Present",
+  "Absent",
+  "Late"
+];
+
+const CORRECTION_STATUSES = [
+  "Pending",
+  "Approved",
+  "Rejected"
+];
+
+// ========================================
+// COMMON HELPERS
+// ========================================
 
 const isValidObjectId = (id) => {
   return (
     typeof id === "string" &&
-    /^[a-f\d]{24}$/i.test(id)
+    /^[a-f\d]{24}$/i.test(id) &&
+    mongoose.Types.ObjectId.isValid(id)
   );
 };
 
 const getPagination = (query) => {
-  const page = Math.max(
-    1,
-    parseInt(query.page, 10) || 1
-  );
+  const parsedPage = Number.parseInt(query.page, 10);
+  const parsedLimit = Number.parseInt(query.limit, 10);
 
-  const limit = Math.min(
-    100,
-    Math.max(
-      1,
-      parseInt(query.limit, 10) || 20
-    )
-  );
+  const page = Number.isFinite(parsedPage)
+    ? Math.max(1, parsedPage)
+    : 1;
+
+  const limit = Number.isFinite(parsedLimit)
+    ? Math.min(100, Math.max(1, parsedLimit))
+    : 20;
 
   return {
     page,
@@ -50,12 +64,44 @@ const handleServerError = (res, error, message) => {
 const getActiveStudent = async (userId) => {
   return Student.findOne({
     user: userId,
-    isActive: true
+    isActive: true,
+    academicStatus: {
+      $in: ["Active", "Repeating", "Rejoining"]
+    }
   })
     .select("_id user studentId fullName")
     .lean();
 };
 
+const populateCorrection = (query) => {
+  return query
+    .populate({
+      path: "student",
+      select: "studentId fullName department currentBatch batch"
+    })
+    .populate({
+      path: "attendance",
+      select: "status markedAt course teacher classSession",
+      populate: [
+        {
+          path: "course",
+          select: "courseCode courseName"
+        },
+        {
+          path: "teacher",
+          select: "teacherId fullName"
+        },
+        {
+          path: "classSession",
+          select: "sessionTitle topic date startTime room"
+        }
+      ]
+    })
+    .populate({
+      path: "reviewedBy",
+      select: "name fullName email"
+    });
+};
 
 // ========================================
 // 1. STUDENT: CREATE CORRECTION REQUEST
@@ -80,7 +126,6 @@ export const createCorrectionRequest = async (req, res) => {
     // Validate reason
     if (
       typeof reason !== "string" ||
-      !reason.trim() ||
       reason.trim().length < 5 ||
       reason.trim().length > 1000
     ) {
@@ -98,7 +143,7 @@ export const createCorrectionRequest = async (req, res) => {
       });
     }
 
-    // Find active student profile
+    // Find active student
     const student = await getActiveStudent(req.user._id);
 
     if (!student) {
@@ -123,7 +168,7 @@ export const createCorrectionRequest = async (req, res) => {
       });
     }
 
-    // Check whether requested status is already applied
+    // Prevent requesting the same status
     if (attendance.status === requestedStatus) {
       return res.status(400).json({
         success: false,
@@ -158,7 +203,8 @@ export const createCorrectionRequest = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: "Attendance correction request submitted successfully.",
+      message:
+        "Attendance correction request submitted successfully.",
       correction
     });
 
@@ -171,6 +217,13 @@ export const createCorrectionRequest = async (req, res) => {
       });
     }
 
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+
     return handleServerError(
       res,
       error,
@@ -179,10 +232,8 @@ export const createCorrectionRequest = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 2. STUDENT: GET MY CORRECTION REQUESTS
-// PAGINATION
 // ========================================
 
 export const getMyCorrectionRequests = async (req, res) => {
@@ -205,22 +256,9 @@ export const getMyCorrectionRequests = async (req, res) => {
     };
 
     const [requests, total] = await Promise.all([
-      AttendanceCorrection.find(filter)
-        .select(
-          "student attendance reason requestedStatus status reviewedBy createdAt updatedAt"
-        )
-        .populate({
-          path: "attendance",
-          select: "status markedAt course classSession",
-          populate: {
-            path: "course",
-            select: "courseCode courseName"
-          }
-        })
-        .populate({
-          path: "reviewedBy",
-          select: "name email"
-        })
+      populateCorrection(
+        AttendanceCorrection.find(filter)
+      )
         .sort({
           createdAt: -1,
           _id: -1
@@ -252,10 +290,8 @@ export const getMyCorrectionRequests = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 3. ADMIN: GET ALL CORRECTION REQUESTS
-// PAGINATION
 // ========================================
 
 export const getAllCorrectionRequests = async (req, res) => {
@@ -267,11 +303,9 @@ export const getAllCorrectionRequests = async (req, res) => {
     const filter = {};
 
     // Optional status filter
-    if (req.query.status) {
+    if (req.query.status !== undefined) {
       if (
-        !["Pending", "Approved", "Rejected"].includes(
-          req.query.status
-        )
+        !CORRECTION_STATUSES.includes(req.query.status)
       ) {
         return res.status(400).json({
           success: false,
@@ -283,32 +317,9 @@ export const getAllCorrectionRequests = async (req, res) => {
     }
 
     const [requests, total, pendingCount] = await Promise.all([
-      AttendanceCorrection.find(filter)
-        .select(
-          "student attendance reason requestedStatus status reviewedBy createdAt updatedAt"
-        )
-        .populate({
-          path: "student",
-          select: "studentId fullName department batch"
-        })
-        .populate({
-          path: "attendance",
-          select: "status markedAt course teacher classSession",
-          populate: [
-            {
-              path: "course",
-              select: "courseCode courseName"
-            },
-            {
-              path: "teacher",
-              select: "teacherId fullName"
-            }
-          ]
-        })
-        .populate({
-          path: "reviewedBy",
-          select: "name email"
-        })
+      populateCorrection(
+        AttendanceCorrection.find(filter)
+      )
         .sort({
           createdAt: -1,
           _id: -1
@@ -345,16 +356,16 @@ export const getAllCorrectionRequests = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 4. ADMIN: REVIEW CORRECTION REQUEST
-// TRANSACTION-SAFE UPDATE
+// TRANSACTION-SAFE
 // ========================================
 
 export const reviewCorrectionRequest = async (req, res) => {
   const { id } = req.params;
   const { decision } = req.body;
 
+  // Validate request ID
   if (!isValidObjectId(id)) {
     return res.status(400).json({
       success: false,
@@ -362,6 +373,7 @@ export const reviewCorrectionRequest = async (req, res) => {
     });
   }
 
+  // Validate decision
   if (!["Approved", "Rejected"].includes(decision)) {
     return res.status(400).json({
       success: false,
@@ -372,11 +384,10 @@ export const reviewCorrectionRequest = async (req, res) => {
   const dbSession = await mongoose.startSession();
 
   try {
-    let reviewedCorrection = null;
+    let reviewedCorrectionId = null;
 
     await dbSession.withTransaction(async () => {
-
-      // Find only pending correction request
+      // Find pending correction request
       const correction = await AttendanceCorrection.findOne({
         _id: id,
         status: "Pending"
@@ -391,25 +402,16 @@ export const reviewCorrectionRequest = async (req, res) => {
         throw error;
       }
 
-      // If approved, update original attendance
-      if (decision === "Approved") {
+      // =====================================
+      // APPROVE REQUEST
+      // =====================================
 
-        const attendance = await Attendance.findOneAndUpdate(
-          {
-            _id: correction.attendance,
-            student: correction.student
-          },
-          {
-            $set: {
-              status: correction.requestedStatus
-            }
-          },
-          {
-            new: true,
-            runValidators: true,
-            session: dbSession
-          }
-        );
+      if (decision === "Approved") {
+        // Find original attendance
+        const attendance = await Attendance.findOne({
+          _id: correction.attendance,
+          student: correction.student
+        }).session(dbSession);
 
         if (!attendance) {
           const error = new Error(
@@ -419,9 +421,29 @@ export const reviewCorrectionRequest = async (req, res) => {
           error.statusCode = 404;
           throw error;
         }
+
+        // Prevent unnecessary update
+        if (attendance.status === correction.requestedStatus) {
+          const error = new Error(
+            "Attendance already has the requested status."
+          );
+
+          error.statusCode = 409;
+          throw error;
+        }
+
+        // Update original attendance
+        attendance.status = correction.requestedStatus;
+
+        await attendance.save({
+          session: dbSession
+        });
       }
 
-      // Update correction request
+      // =====================================
+      // UPDATE CORRECTION REQUEST
+      // =====================================
+
       correction.status = decision;
       correction.reviewedBy = req.user._id;
 
@@ -429,48 +451,46 @@ export const reviewCorrectionRequest = async (req, res) => {
         session: dbSession
       });
 
-      reviewedCorrection = correction;
+      reviewedCorrectionId = correction._id;
     });
 
-    // Return populated document after transaction
-    const populatedCorrection = await AttendanceCorrection.findById(
-      reviewedCorrection._id
-    )
-      .populate({
-        path: "student",
-        select: "studentId fullName department batch"
-      })
-      .populate({
-        path: "attendance",
-        populate: [
-          {
-            path: "course",
-            select: "courseCode courseName"
-          },
-          {
-            path: "teacher",
-            select: "teacherId fullName"
-          }
-        ]
-      })
-      .populate({
-        path: "reviewedBy",
-        select: "name email"
-      })
-      .lean();
+    // =====================================
+    // FETCH UPDATED CORRECTION
+    // =====================================
+
+    const populatedCorrection = await populateCorrection(
+      AttendanceCorrection.findById(
+        reviewedCorrectionId
+      )
+    ).lean();
+
+    if (!populatedCorrection) {
+      return res.status(404).json({
+        success: false,
+        message: "Reviewed correction request not found."
+      });
+    }
 
     return res.status(200).json({
       success: true,
-      message: `Correction request ${decision.toLowerCase()} successfully.`,
+      message:
+        `Correction request ${decision.toLowerCase()} successfully.`,
       correction: populatedCorrection
     });
 
   } catch (error) {
-
     if (error.statusCode) {
       return res.status(error.statusCode).json({
         success: false,
         message: error.message
+      });
+    }
+
+    // MongoDB duplicate key error
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Correction request has already been processed."
       });
     }
 

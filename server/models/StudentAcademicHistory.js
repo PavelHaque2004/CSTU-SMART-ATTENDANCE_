@@ -21,7 +21,7 @@ const academicInfoSchema = new mongoose.Schema(
       default: null
     },
 
-    // Student's current academic batch
+    // Current academic batch
     currentBatch: {
       type: String,
       trim: true,
@@ -35,7 +35,6 @@ const academicInfoSchema = new mongoose.Schema(
       default: null
     },
 
-    // Legacy semester format: 1st Semester - 8th Semester
     semester: {
       type: String,
       enum: [
@@ -51,7 +50,6 @@ const academicInfoSchema = new mongoose.Schema(
       default: null
     },
 
-    // Current academic semester
     academicSemester: {
       type: String,
       enum: ["first", "second"],
@@ -70,7 +68,6 @@ const academicInfoSchema = new mongoose.Schema(
       default: "Active"
     },
 
-    // Account/profile activation status
     isActive: {
       type: Boolean,
       default: null
@@ -87,16 +84,23 @@ const academicInfoSchema = new mongoose.Schema(
 
 const studentAcademicHistorySchema = new mongoose.Schema(
   {
+    // =====================================
+    // STUDENT REFERENCE
+    // =====================================
+
     student: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Student",
-      required: true,
-      index: true
+      required: [true, "Student reference is required"]
     },
+
+    // =====================================
+    // ACADEMIC ACTION
+    // =====================================
 
     action: {
       type: String,
-      required: true,
+      required: [true, "Academic action is required"],
       enum: [
         "ADMISSION",
         "PROMOTION",
@@ -110,22 +114,41 @@ const studentAcademicHistorySchema = new mongoose.Schema(
       ]
     },
 
+    // =====================================
+    // PREVIOUS ACADEMIC INFORMATION
+    // =====================================
+
     previousAcademicInfo: {
       type: academicInfoSchema,
       default: null
     },
+
+    // =====================================
+    // NEW ACADEMIC INFORMATION
+    // =====================================
 
     newAcademicInfo: {
       type: academicInfoSchema,
       default: null
     },
 
+    // =====================================
+    // REASON
+    // =====================================
+
     reason: {
       type: String,
       trim: true,
-      maxlength: 1000,
+      maxlength: [
+        1000,
+        "Reason cannot exceed 1000 characters."
+      ],
       default: ""
     },
+
+    // =====================================
+    // CHANGED BY
+    // =====================================
 
     changedBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -133,15 +156,14 @@ const studentAcademicHistorySchema = new mongoose.Schema(
       default: null
     },
 
+    // =====================================
+    // CHANGE DATE
+    // =====================================
+
     changedAt: {
       type: Date,
       default: Date.now,
-      required: true,
-      validate: {
-        validator: (value) =>
-          value instanceof Date && !Number.isNaN(value.getTime()),
-        message: "Invalid academic history date."
-      }
+      required: true
     }
   },
   {
@@ -154,26 +176,46 @@ const studentAcademicHistorySchema = new mongoose.Schema(
 // PRE-VALIDATION
 // ========================================
 
-studentAcademicHistorySchema.pre("validate", function (next) {
-  try {
-    if (this.reason) {
+studentAcademicHistorySchema.pre(
+  "validate",
+  function () {
+
+    // =====================================
+    // NORMALIZE REASON
+    // =====================================
+
+    if (typeof this.reason === "string") {
       this.reason = this.reason.trim();
     }
 
-    // Original admission session cannot be changed.
-    // This applies to department changes as well.
+    const previousInfo = this.previousAcademicInfo;
+    const newInfo = this.newAcademicInfo;
+
+    // =====================================
+    // ORIGINAL ADMISSION SESSION PROTECTION
+    // =====================================
+
+    // Original admission session must never change.
+    // Current batch can change independently.
+
     if (
       this.action !== "ADMISSION" &&
-      this.previousAcademicInfo?.admissionSession &&
-      this.newAcademicInfo?.admissionSession
+      previousInfo?.admissionSession
     ) {
-      const previousSession =
-        this.previousAcademicInfo.admissionSession.trim();
+      const previousSession = String(
+        previousInfo.admissionSession
+      ).trim();
 
-      const newSession =
-        this.newAcademicInfo.admissionSession.trim();
+      const newSession = String(
+        newInfo?.admissionSession || ""
+      ).trim();
 
-      if (previousSession !== newSession) {
+      if (!newSession) {
+        this.invalidate(
+          "newAcademicInfo.admissionSession",
+          "Original admission session cannot be empty."
+        );
+      } else if (previousSession !== newSession) {
         this.invalidate(
           "newAcademicInfo.admissionSession",
           "Original admission session cannot be changed."
@@ -181,46 +223,90 @@ studentAcademicHistorySchema.pre("validate", function (next) {
       }
     }
 
-    // Current batch must be stored separately from admission session.
+    // =====================================
+    // CURRENT BATCH VALIDATION
+    // =====================================
+
     if (
-      this.newAcademicInfo?.currentBatch &&
-      this.newAcademicInfo?.admissionSession &&
-      this.newAcademicInfo.currentBatch.trim() === ""
+      newInfo &&
+      newInfo.currentBatch !== null &&
+      newInfo.currentBatch !== undefined
+    ) {
+      const currentBatch = String(
+        newInfo.currentBatch
+      ).trim();
+
+      if (!currentBatch) {
+        this.invalidate(
+          "newAcademicInfo.currentBatch",
+          "Current academic batch cannot be empty."
+        );
+      }
+    }
+
+    // =====================================
+    // STUDENT REFERENCE VALIDATION
+    // =====================================
+
+    if (
+      this.student &&
+      !mongoose.isValidObjectId(this.student)
     ) {
       this.invalidate(
-        "newAcademicInfo.currentBatch",
-        "Current academic batch cannot be empty."
+        "student",
+        "Invalid student reference."
       );
     }
 
-    next();
-  } catch (error) {
-    next(error);
+    // =====================================
+    // CHANGED DATE VALIDATION
+    // =====================================
+
+    if (
+      !(this.changedAt instanceof Date) ||
+      Number.isNaN(this.changedAt.getTime())
+    ) {
+      this.invalidate(
+        "changedAt",
+        "Invalid academic history date."
+      );
+    }
   }
-});
+);
 
 // ========================================
-// INDEXES
+// INDEX 1: COMPLETE STUDENT HISTORY
 // ========================================
 
-// Student's complete academic history
-studentAcademicHistorySchema.index({
-  student: 1,
-  changedAt: -1
-});
+studentAcademicHistorySchema.index(
+  {
+    student: 1,
+    changedAt: -1
+  }
+);
 
-// Filter history by student and action
-studentAcademicHistorySchema.index({
-  student: 1,
-  action: 1,
-  changedAt: -1
-});
+// ========================================
+// INDEX 2: STUDENT + ACTION HISTORY
+// ========================================
 
-// Filter all records by action
-studentAcademicHistorySchema.index({
-  action: 1,
-  changedAt: -1
-});
+studentAcademicHistorySchema.index(
+  {
+    student: 1,
+    action: 1,
+    changedAt: -1
+  }
+);
+
+// ========================================
+// INDEX 3: ACTION HISTORY LOOKUP
+// ========================================
+
+studentAcademicHistorySchema.index(
+  {
+    action: 1,
+    changedAt: -1
+  }
+);
 
 // ========================================
 // MODEL EXPORT

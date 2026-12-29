@@ -26,8 +26,8 @@ const VALID_SEMESTERS = [
 ];
 
 const VALID_ACADEMIC_SEMESTERS = [
-  "1st Semester",
-  "2nd Semester"
+  "first",
+  "second"
 ];
 
 const VALID_ACADEMIC_STATUSES = [
@@ -38,71 +38,15 @@ const VALID_ACADEMIC_STATUSES = [
   "Inactive"
 ];
 
+const ENROLLABLE_STATUSES = [
+  "Active",
+  "Repeating",
+  "Rejoining"
+];
+
 // ========================================
 // HELPER FUNCTIONS
 // ========================================
-
-const escapeRegex = (value) => {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-};
-
-const isValidObjectId = (id) => {
-  return mongoose.Types.ObjectId.isValid(id);
-};
-
-const getAcademicYear = (semester) => {
-  const semesterNumber = Number(
-    String(semester).match(/^\d+/)?.[0]
-  );
-
-  if (
-    !Number.isInteger(semesterNumber) ||
-    semesterNumber < 1 ||
-    semesterNumber > 8
-  ) {
-    return null;
-  }
-
-  return Math.ceil(semesterNumber / 2);
-};
-
-const getAcademicSemester = (semester) => {
-  const semesterNumber = Number(
-    String(semester).match(/^\d+/)?.[0]
-  );
-
-  if (
-    !Number.isInteger(semesterNumber) ||
-    semesterNumber < 1 ||
-    semesterNumber > 8
-  ) {
-    return null;
-  }
-
-  return semesterNumber % 2 === 0
-    ? "2nd Semester"
-    : "1st Semester";
-};
-
-const getLegacySemester = (year, semester) => {
-  const semesterNumber =
-    (Number(year) - 1) * 2 +
-    (semester === "2nd Semester" ? 2 : 1);
-
-  const suffix = [
-    "th",
-    "st",
-    "nd",
-    "rd",
-    "th",
-    "th",
-    "th",
-    "th",
-    "th"
-  ][semesterNumber];
-
-  return `${semesterNumber}${suffix} Semester`;
-};
 
 const normalizeText = (value) => {
   return typeof value === "string"
@@ -110,13 +54,111 @@ const normalizeText = (value) => {
     : "";
 };
 
+const escapeRegex = (value) => {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
+const isValidObjectId = (id) => {
+  return mongoose.isValidObjectId(id);
+};
+
+// ========================================
+// SEMESTER HELPERS
+// ========================================
+
+const getSemesterNumber = (semester) => {
+  const match = String(semester || "").match(
+    /^([1-8])(?:st|nd|rd|th)\s+semester$/i
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  return Number(match[1]);
+};
+
+const getAcademicYear = (semester) => {
+  const semesterNumber = getSemesterNumber(semester);
+
+  if (!semesterNumber) {
+    return null;
+  }
+
+  return Math.ceil(semesterNumber / 2);
+};
+
+const getAcademicSemester = (semester) => {
+  const semesterNumber = getSemesterNumber(semester);
+
+  if (!semesterNumber) {
+    return null;
+  }
+
+  return semesterNumber % 2 === 0
+    ? "second"
+    : "first";
+};
+
+// ========================================
+// ACADEMIC INFORMATION SNAPSHOT
+// ========================================
+
+const getStudentAcademicInfo = (student) => ({
+  department: student.department || null,
+
+  // Original admission session
+  admissionSession:
+    student.admissionSession ||
+    student.session ||
+    null,
+
+  // Current academic batch
+  currentBatch:
+    student.currentBatch ||
+    student.batch ||
+    null,
+
+  year: student.year ?? null,
+
+  // Actual semester: 1st to 8th
+  semester: student.semester || null,
+
+  // Academic semester: first / second
+  academicSemester:
+    student.academicSemester ||
+    getAcademicSemester(student.semester) ||
+    null,
+
+  academicStatus: student.academicStatus || "Active",
+
+  isActive: student.isActive === true
+});
+
+// ========================================
+// ERROR HELPERS
+// ========================================
+
 const handleDuplicateError = (error, res) => {
   if (error.code === 11000) {
-    const field = Object.keys(error.keyPattern || {})[0];
+    const field = Object.keys(
+      error.keyPattern || {}
+    )[0];
 
     return res.status(409).json({
       success: false,
       message: `${field || "Field"} already exists`
+    });
+  }
+
+  return null;
+};
+
+const handleValidationError = (error, res) => {
+  if (error.name === "ValidationError") {
+    return res.status(400).json({
+      success: false,
+      message: error.message
     });
   }
 
@@ -129,7 +171,10 @@ const handleDuplicateError = (error, res) => {
 
 const findActiveDepartment = async (departmentCode) => {
   return Department.findOne({
-    departmentCode: departmentCode.toUpperCase(),
+    departmentCode: normalizeText(
+      departmentCode
+    ).toUpperCase(),
+
     isActive: true
   });
 };
@@ -143,8 +188,10 @@ const findActiveAcademicBatch = async (
   departmentId
 ) => {
   return AcademicBatch.findOne({
-    batchCode,
+    batchCode: normalizeText(batchCode),
+
     department: departmentId,
+
     isActive: true
   });
 };
@@ -166,27 +213,70 @@ const createAcademicHistory = async ({
     action,
     previousAcademicInfo,
     newAcademicInfo,
-    reason: reason || "",
+
+    reason: normalizeText(reason),
+
     changedBy: changedBy || null
   });
 };
 
 // ========================================
-// ACADEMIC INFO HELPER
+// ENROLLMENT HELPERS
 // ========================================
 
-const getStudentAcademicInfo = (student) => ({
-  department: student.department,
-  admissionSession:
-    student.admissionSession || student.session,
-  currentBatch:
-    student.currentBatch || student.batch,
-  year: student.year,
-  semester:
-    student.academicSemester ||
-    getAcademicSemester(student.semester),
-  academicStatus: student.academicStatus || "Active"
-});
+// Deactivate current enrollments without
+// deleting historical enrollment records.
+
+const deactivateStudentEnrollments = async (studentId) => {
+  return Enrollment.updateMany(
+    {
+      student: studentId,
+      isActive: true
+    },
+    {
+      $set: {
+        isActive: false
+      }
+    }
+  );
+};
+
+// ========================================
+// USER ACCOUNT STATUS HELPER
+// ========================================
+
+const updateLinkedUserStatus = async (
+  userId,
+  {
+    name,
+    isActive
+  }
+) => {
+  const update = {};
+
+  if (name !== undefined) {
+    update.name = name;
+  }
+
+  if (isActive !== undefined) {
+    update.isActive = isActive;
+  }
+
+  if (Object.keys(update).length === 0) {
+    return null;
+  }
+
+  return User.findByIdAndUpdate(
+    userId,
+    {
+      $set: update
+    },
+    {
+      new: true,
+      runValidators: true
+    }
+  );
+};
 
 // ========================================
 // 1. CREATE STUDENT (ADMIN)
@@ -216,13 +306,23 @@ export const createStudent = async (req, res) => {
       req.body.currentBatch || req.body.batch
     );
 
-    const normalizedStudentId = normalizeText(studentId);
-    const normalizedName = normalizeText(fullName);
-    const normalizedPhone = normalizeText(phone);
-    const normalizedDepartment = normalizeText(department).toUpperCase();
-    const normalizedSemester = normalizeText(semester);
+    const normalizedStudentId =
+      normalizeText(studentId).toUpperCase();
 
-    const normalizedEmail = normalizeText(email).toLowerCase();
+    const normalizedName =
+      normalizeText(fullName);
+
+    const normalizedPhone =
+      normalizeText(phone);
+
+    const normalizedDepartment =
+      normalizeText(department).toUpperCase();
+
+    const normalizedSemester =
+      normalizeText(semester);
+
+    const normalizedEmail =
+      normalizeText(email).toLowerCase();
 
     // =====================================
     // REQUIRED FIELD VALIDATION
@@ -240,9 +340,14 @@ export const createStudent = async (req, res) => {
       password
     };
 
-    const missingFields = Object.entries(requiredFields)
+    const missingFields = Object.entries(
+      requiredFields
+    )
       .filter(([, value]) => {
-        return typeof value !== "string" || !value.trim();
+        return (
+          typeof value !== "string" ||
+          !value.trim()
+        );
       })
       .map(([field]) => field);
 
@@ -284,6 +389,27 @@ export const createStudent = async (req, res) => {
     }
 
     // =====================================
+    // ADMISSION SESSION VALIDATION
+    // =====================================
+
+    if (!/^\d{4}-\d{4}$/.test(admissionSession)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid admission session format"
+      });
+    }
+
+    const [admissionStart, admissionEnd] =
+      admissionSession.split("-").map(Number);
+
+    if (admissionEnd !== admissionStart + 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Admission session must contain consecutive years"
+      });
+    }
+
+    // =====================================
     // SEMESTER VALIDATION
     // =====================================
 
@@ -294,10 +420,16 @@ export const createStudent = async (req, res) => {
       });
     }
 
-    const academicYear = getAcademicYear(normalizedSemester);
-    const academicSemester = getAcademicSemester(normalizedSemester);
+    const academicYear =
+      getAcademicYear(normalizedSemester);
 
-    if (!academicYear || !academicSemester) {
+    const academicSemester =
+      getAcademicSemester(normalizedSemester);
+
+    if (
+      !academicYear ||
+      !VALID_ACADEMIC_SEMESTERS.includes(academicSemester)
+    ) {
       return res.status(400).json({
         success: false,
         message: "Invalid academic information"
@@ -308,9 +440,8 @@ export const createStudent = async (req, res) => {
     // DEPARTMENT VALIDATION
     // =====================================
 
-    const departmentDocument = await findActiveDepartment(
-      normalizedDepartment
-    );
+    const departmentDocument =
+      await findActiveDepartment(normalizedDepartment);
 
     if (!departmentDocument) {
       return res.status(400).json({
@@ -323,10 +454,11 @@ export const createStudent = async (req, res) => {
     // CURRENT BATCH VALIDATION
     // =====================================
 
-    const batchDocument = await findActiveAcademicBatch(
-      currentBatch,
-      departmentDocument._id
-    );
+    const batchDocument =
+      await findActiveAcademicBatch(
+        currentBatch,
+        departmentDocument._id
+      );
 
     if (!batchDocument) {
       return res.status(400).json({
@@ -339,15 +471,20 @@ export const createStudent = async (req, res) => {
     // DUPLICATE VALIDATION
     // =====================================
 
-    const [existingStudent, existingUser] = await Promise.all([
-      Student.findOne({
-        studentId: normalizedStudentId
-      }).select("_id").lean(),
+    const [existingStudent, existingUser] =
+      await Promise.all([
+        Student.findOne({
+          studentId: normalizedStudentId
+        })
+          .select("_id")
+          .lean(),
 
-      User.findOne({
-        email: normalizedEmail
-      }).select("_id").lean()
-    ]);
+        User.findOne({
+          email: normalizedEmail
+        })
+          .select("_id")
+          .lean()
+      ]);
 
     if (existingStudent) {
       return res.status(409).json({
@@ -367,14 +504,20 @@ export const createStudent = async (req, res) => {
     // CREATE USER
     // =====================================
 
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await bcrypt.hash(
+      password,
+      12
+    );
 
     const user = await User.create({
       name: normalizedName,
       email: normalizedEmail,
       password: hashedPassword,
+
       role: "student",
+
       verificationStatus: "approved",
+
       isActive: true
     });
 
@@ -394,15 +537,16 @@ export const createStudent = async (req, res) => {
 
       department: normalizedDepartment,
 
-      // New academic fields.
       admissionSession,
       currentBatch,
+
       academicSemester,
       academicStatus: "Active",
 
-      // Legacy compatibility fields.
+      // Legacy compatibility
       session: admissionSession,
       batch: currentBatch,
+
       year: academicYear,
       semester: normalizedSemester,
 
@@ -410,17 +554,21 @@ export const createStudent = async (req, res) => {
     });
 
     // =====================================
-    // CREATE INITIAL ACADEMIC HISTORY
+    // INITIAL ACADEMIC HISTORY
     // =====================================
+
+    let historyWarning = null;
 
     try {
       await createAcademicHistory({
         student: student._id,
+
         action: "ADMISSION",
 
         previousAcademicInfo: {},
 
-        newAcademicInfo: getStudentAcademicInfo(student),
+        newAcademicInfo:
+          getStudentAcademicInfo(student),
 
         reason: "Student created by administrator",
 
@@ -431,6 +579,9 @@ export const createStudent = async (req, res) => {
         "Initial Academic History Error:",
         historyError
       );
+
+      historyWarning =
+        "Student created, but initial academic history could not be saved.";
     }
 
     // =====================================
@@ -441,15 +592,14 @@ export const createStudent = async (req, res) => {
     let enrollmentWarning = null;
 
     try {
-      enrollmentResult = await autoEnrollStudent(student._id);
+      enrollmentResult =
+        await autoEnrollStudent(student._id);
     } catch (enrollmentError) {
       console.error(
         "Automatic Enrollment Error:",
         enrollmentError
       );
 
-      // IMPORTANT:
-      // Do not delete Student, User or old Enrollment records.
       enrollmentWarning =
         "Student created successfully, but automatic enrollment needs administrator attention.";
     }
@@ -461,28 +611,39 @@ export const createStudent = async (req, res) => {
     return res.status(201).json({
       success: true,
 
-      message: enrollmentWarning
-        ? enrollmentWarning
-        : "Student created successfully",
+      message:
+        enrollmentWarning ||
+        historyWarning ||
+        "Student created successfully",
 
       student,
 
       enrollment: enrollmentResult
         ? {
-            academicYear: enrollmentResult.academicYear,
-            semester: enrollmentResult.courseSemester,
-            matchedCourses: enrollmentResult.matchedCourses,
-            enrolledCount: enrollmentResult.enrolledCount
+            academicYear:
+              enrollmentResult.academicYear,
+
+            semester:
+              enrollmentResult.courseSemester,
+
+            matchedCourses:
+              enrollmentResult.matchedCourses,
+
+            enrolledCount:
+              enrollmentResult.enrolledCount
           }
         : null,
 
-      enrollmentWarning
+      enrollmentWarning,
+      historyWarning
     });
 
   } catch (error) {
     console.error("Create Student Error:", error);
 
-    // Only remove User if Student profile was never created.
+    // Cleanup only if the Student profile
+    // was never successfully created.
+
     if (createdUserId) {
       try {
         const studentExists = await Student.exists({
@@ -493,19 +654,25 @@ export const createStudent = async (req, res) => {
           await User.findByIdAndDelete(createdUserId);
         }
       } catch (cleanupError) {
-        console.error("User Cleanup Error:", cleanupError);
+        console.error(
+          "User Cleanup Error:",
+          cleanupError
+        );
       }
     }
 
-    const duplicateResponse = handleDuplicateError(error, res);
+    const duplicateResponse =
+      handleDuplicateError(error, res);
 
-    if (duplicateResponse) return duplicateResponse;
+    if (duplicateResponse) {
+      return duplicateResponse;
+    }
 
-    if (error.name === "ValidationError") {
-      return res.status(400).json({
-        success: false,
-        message: error.message
-      });
+    const validationResponse =
+      handleValidationError(error, res);
+
+    if (validationResponse) {
+      return validationResponse;
     }
 
     return res.status(500).json({
@@ -514,7 +681,6 @@ export const createStudent = async (req, res) => {
     });
   }
 };
-
 
 // ========================================
 // 2. GET ALL STUDENTS
@@ -529,7 +695,10 @@ export const getStudents = async (req, res) => {
 
     const limit = Math.min(
       100,
-      Math.max(1, parseInt(req.query.limit, 10) || 20)
+      Math.max(
+        1,
+        parseInt(req.query.limit, 10) || 20
+      )
     );
 
     const skip = (page - 1) * limit;
@@ -549,34 +718,42 @@ export const getStudents = async (req, res) => {
     } = req.query;
 
     const filter = {};
+    const andConditions = [];
 
     // =====================================
     // SEARCH
     // =====================================
 
-    if (search && search.trim()) {
-      const safeSearch = escapeRegex(search.trim());
+    if (
+      typeof search === "string" &&
+      search.trim()
+    ) {
+      const safeSearch = escapeRegex(
+        search.trim()
+      );
 
-      filter.$or = [
-        {
-          fullName: {
-            $regex: safeSearch,
-            $options: "i"
+      andConditions.push({
+        $or: [
+          {
+            fullName: {
+              $regex: safeSearch,
+              $options: "i"
+            }
+          },
+          {
+            studentId: {
+              $regex: safeSearch,
+              $options: "i"
+            }
+          },
+          {
+            email: {
+              $regex: safeSearch,
+              $options: "i"
+            }
           }
-        },
-        {
-          studentId: {
-            $regex: safeSearch,
-            $options: "i"
-          }
-        },
-        {
-          email: {
-            $regex: safeSearch,
-            $options: "i"
-          }
-        }
-      ];
+        ]
+      });
     }
 
     // =====================================
@@ -584,48 +761,60 @@ export const getStudents = async (req, res) => {
     // =====================================
 
     if (department) {
-      filter.department = department.trim().toUpperCase();
+      filter.department =
+        normalizeText(department).toUpperCase();
     }
 
     // =====================================
     // CURRENT BATCH
     // =====================================
 
-    const selectedBatch = currentBatch || batch;
+    const selectedBatch =
+      currentBatch || batch;
 
     if (selectedBatch) {
-      filter.$or = [
-        ...(filter.$or || []),
-        { currentBatch: selectedBatch.trim() },
-        {
-          currentBatch: { $exists: false },
-          batch: selectedBatch.trim()
-        }
-      ];
+      const normalizedBatch =
+        normalizeText(selectedBatch);
+
+      andConditions.push({
+        $or: [
+          {
+            currentBatch: normalizedBatch
+          },
+          {
+            currentBatch: {
+              $exists: false
+            },
+            batch: normalizedBatch
+          }
+        ]
+      });
     }
 
     // =====================================
-    // ADMISSION SESSION
+    // ORIGINAL ADMISSION SESSION
     // =====================================
 
     const selectedAdmissionSession =
       admissionSession || session;
 
     if (selectedAdmissionSession) {
-      filter.$and = [
-        ...(filter.$and || []),
-        {
-          $or: [
-            {
-              admissionSession: selectedAdmissionSession.trim()
+      const normalizedSession =
+        normalizeText(selectedAdmissionSession);
+
+      andConditions.push({
+        $or: [
+          {
+            admissionSession: normalizedSession
+          },
+          {
+            admissionSession: {
+              $exists: false
             },
-            {
-              admissionSession: { $exists: false },
-              session: selectedAdmissionSession.trim()
-            }
-          ]
-        }
-      ];
+            session: normalizedSession
+          }
+        ]
+      });
     }
 
     // =====================================
@@ -633,7 +822,17 @@ export const getStudents = async (req, res) => {
     // =====================================
 
     if (semester) {
-      filter.semester = semester.trim();
+      const normalizedSemester =
+        normalizeText(semester);
+
+      if (!VALID_SEMESTERS.includes(normalizedSemester)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid semester"
+        });
+      }
+
+      filter.semester = normalizedSemester;
     }
 
     // =====================================
@@ -641,14 +840,22 @@ export const getStudents = async (req, res) => {
     // =====================================
 
     if (academicSemester) {
-      if (!VALID_ACADEMIC_SEMESTERS.includes(academicSemester)) {
+      const normalizedAcademicSemester =
+        normalizeText(academicSemester).toLowerCase();
+
+      if (
+        !VALID_ACADEMIC_SEMESTERS.includes(
+          normalizedAcademicSemester
+        )
+      ) {
         return res.status(400).json({
           success: false,
-          message: "Invalid academic semester"
+          message: "Invalid academic semester. Use first or second."
         });
       }
 
-      filter.academicSemester = academicSemester;
+      filter.academicSemester =
+        normalizedAcademicSemester;
     }
 
     // =====================================
@@ -677,7 +884,11 @@ export const getStudents = async (req, res) => {
     // =====================================
 
     if (academicStatus) {
-      if (!VALID_ACADEMIC_STATUSES.includes(academicStatus)) {
+      if (
+        !VALID_ACADEMIC_STATUSES.includes(
+          academicStatus
+        )
+      ) {
         return res.status(400).json({
           success: false,
           message: "Invalid academic status"
@@ -688,7 +899,7 @@ export const getStudents = async (req, res) => {
     }
 
     // =====================================
-    // ACTIVE STATUS
+    // PROFILE STATUS
     // =====================================
 
     if (isActive === "true") {
@@ -698,51 +909,68 @@ export const getStudents = async (req, res) => {
     }
 
     // =====================================
+    // COMBINE FILTERS
+    // =====================================
+
+    if (andConditions.length > 0) {
+      filter.$and = andConditions;
+    }
+
+    // =====================================
     // FETCH STUDENTS
     // =====================================
 
-    const [students, total] = await Promise.all([
-      Student.find(filter)
-        .select(
-          [
-            "user",
-            "studentId",
-            "fullName",
-            "email",
-            "phone",
-            "department",
-            "batch",
-            "currentBatch",
-            "session",
-            "admissionSession",
-            "year",
-            "semester",
-            "academicSemester",
-            "academicStatus",
-            "isActive",
-            "createdAt"
-          ].join(" ")
-        )
-        .populate({
-          path: "user",
-          select: "name email role verificationStatus isActive"
-        })
-        .sort({ createdAt: -1, _id: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
+    const [students, total] =
+      await Promise.all([
+        Student.find(filter)
+          .select(
+            [
+              "user",
+              "studentId",
+              "fullName",
+              "email",
+              "phone",
+              "department",
+              "batch",
+              "currentBatch",
+              "session",
+              "admissionSession",
+              "year",
+              "semester",
+              "academicSemester",
+              "academicStatus",
+              "isActive",
+              "createdAt"
+            ].join(" ")
+          )
+          .populate({
+            path: "user",
+            select: "name email role verificationStatus isActive"
+          })
+          .sort({
+            createdAt: -1,
+            _id: -1
+          })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
 
-      Student.countDocuments(filter)
-    ]);
+        Student.countDocuments(filter)
+      ]);
 
     return res.status(200).json({
       success: true,
+
       total,
       page,
       limit,
+
       totalPages: Math.ceil(total / limit),
+
       hasNextPage: page * limit < total,
+
       hasPrevPage: page > 1,
+
       students
     });
 
@@ -755,7 +983,6 @@ export const getStudents = async (req, res) => {
     });
   }
 };
-
 
 // ========================================
 // 3. GET SINGLE STUDENT
@@ -822,7 +1049,6 @@ export const getStudentById = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 4. UPDATE STUDENT
 // ========================================
@@ -847,14 +1073,46 @@ export const updateStudent = async (req, res) => {
       });
     }
 
-    const previousAcademicInfo = getStudentAcademicInfo(student);
+    const previousAcademicInfo =
+      getStudentAcademicInfo(student);
 
     const {
       fullName,
       phone,
       department,
-      semester
+      semester,
+      academicStatus,
+      reason
     } = req.body;
+
+    // =====================================
+    // ORIGINAL ADMISSION SESSION PROTECTION
+    // =====================================
+
+    const requestedAdmissionSession =
+      req.body.admissionSession !== undefined
+        ? normalizeText(req.body.admissionSession)
+        : req.body.session !== undefined
+          ? normalizeText(req.body.session)
+          : null;
+
+    const originalAdmissionSession =
+      student.admissionSession ||
+      student.session;
+
+    if (
+      requestedAdmissionSession !== null &&
+      requestedAdmissionSession !== originalAdmissionSession
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Original admission session cannot be changed."
+      });
+    }
+
+    // =====================================
+    // NORMALIZE NEW ACADEMIC INFORMATION
+    // =====================================
 
     const newDepartment =
       department !== undefined
@@ -869,18 +1127,15 @@ export const updateStudent = async (req, res) => {
           : student.currentBatch || student.batch
     );
 
-    const newAdmissionSession = normalizeText(
-      req.body.admissionSession !== undefined
-        ? req.body.admissionSession
-        : req.body.session !== undefined
-          ? req.body.session
-          : student.admissionSession || student.session
-    );
-
     const newSemester =
       semester !== undefined
         ? normalizeText(semester)
         : student.semester;
+
+    const newAcademicStatus =
+      academicStatus !== undefined
+        ? normalizeText(academicStatus)
+        : student.academicStatus;
 
     // =====================================
     // BASIC FIELD VALIDATION
@@ -906,6 +1161,16 @@ export const updateStudent = async (req, res) => {
       });
     }
 
+    if (
+      phone !== undefined &&
+      normalizeText(phone).length > 20
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Phone number cannot exceed 20 characters"
+      });
+    }
+
     if (!VALID_SEMESTERS.includes(newSemester)) {
       return res.status(400).json({
         success: false,
@@ -913,13 +1178,23 @@ export const updateStudent = async (req, res) => {
       });
     }
 
+    if (
+      !VALID_ACADEMIC_STATUSES.includes(
+        newAcademicStatus
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid academic status"
+      });
+    }
+
     // =====================================
-    // VALIDATE DEPARTMENT
+    // DEPARTMENT VALIDATION
     // =====================================
 
-    const departmentDocument = await findActiveDepartment(
-      newDepartment
-    );
+    const departmentDocument =
+      await findActiveDepartment(newDepartment);
 
     if (!departmentDocument) {
       return res.status(400).json({
@@ -929,13 +1204,14 @@ export const updateStudent = async (req, res) => {
     }
 
     // =====================================
-    // VALIDATE CURRENT BATCH
+    // CURRENT BATCH VALIDATION
     // =====================================
 
-    const batchDocument = await findActiveAcademicBatch(
-      newCurrentBatch,
-      departmentDocument._id
-    );
+    const batchDocument =
+      await findActiveAcademicBatch(
+        newCurrentBatch,
+        departmentDocument._id
+      );
 
     if (!batchDocument) {
       return res.status(400).json({
@@ -948,10 +1224,16 @@ export const updateStudent = async (req, res) => {
     // CALCULATE ACADEMIC INFORMATION
     // =====================================
 
-    const academicYear = getAcademicYear(newSemester);
-    const academicSemester = getAcademicSemester(newSemester);
+    const academicYear =
+      getAcademicYear(newSemester);
 
-    if (!academicYear || !academicSemester) {
+    const academicSemester =
+      getAcademicSemester(newSemester);
+
+    if (
+      !academicYear ||
+      !academicSemester
+    ) {
       return res.status(400).json({
         success: false,
         message: "Invalid academic information"
@@ -959,28 +1241,56 @@ export const updateStudent = async (req, res) => {
     }
 
     // =====================================
-    // APPLY UPDATES
+    // APPLY BASIC UPDATES
     // =====================================
 
     if (fullName !== undefined) {
-      student.fullName = normalizeText(fullName);
+      student.fullName =
+        normalizeText(fullName);
     }
 
     if (phone !== undefined) {
-      student.phone = normalizeText(phone);
+      student.phone =
+        normalizeText(phone);
     }
+
+    // =====================================
+    // APPLY ACADEMIC UPDATES
+    // =====================================
 
     student.department = newDepartment;
 
     student.currentBatch = newCurrentBatch;
+
+    // Legacy current batch synchronization
     student.batch = newCurrentBatch;
 
-    student.admissionSession = newAdmissionSession;
-    student.session = newAdmissionSession;
+    // Original admission session is intentionally
+    // NOT modified here.
 
     student.semester = newSemester;
+
     student.year = academicYear;
+
     student.academicSemester = academicSemester;
+
+    student.academicStatus = newAcademicStatus;
+
+    // =====================================
+    // DETERMINE PROFILE ACTIVATION
+    // =====================================
+
+    const shouldBeActive =
+      ENROLLABLE_STATUSES.includes(newAcademicStatus);
+
+    const wasActive =
+      student.isActive === true;
+
+    student.isActive = shouldBeActive;
+
+    // =====================================
+    // SAVE STUDENT
+    // =====================================
 
     await student.save();
 
@@ -988,46 +1298,98 @@ export const updateStudent = async (req, res) => {
     // UPDATE LINKED USER
     // =====================================
 
-    if (fullName !== undefined) {
-      await User.findByIdAndUpdate(
-        student.user,
-        {
-          $set: {
-            name: student.fullName
-          }
-        },
-        {
-          runValidators: true
-        }
-      );
-    }
+    await updateLinkedUserStatus(
+      student.user,
+      {
+        name:
+          fullName !== undefined
+            ? student.fullName
+            : undefined,
+
+        isActive: shouldBeActive
+      }
+    );
 
     // =====================================
-    // CHECK ACADEMIC CHANGES
+    // NEW ACADEMIC SNAPSHOT
     // =====================================
 
-    const newAcademicInfo = getStudentAcademicInfo(student);
+    const newAcademicInfo =
+      getStudentAcademicInfo(student);
+
+    // =====================================
+    // DETECT ACADEMIC CHANGES
+    // =====================================
+
+    const departmentChanged =
+      previousAcademicInfo.department !==
+      newAcademicInfo.department;
+
+    const batchChanged =
+      previousAcademicInfo.currentBatch !==
+      newAcademicInfo.currentBatch;
+
+    const yearChanged =
+      previousAcademicInfo.year !==
+      newAcademicInfo.year;
+
+    const semesterChanged =
+      previousAcademicInfo.semester !==
+      newAcademicInfo.semester;
+
+    const statusChanged =
+      previousAcademicInfo.academicStatus !==
+      newAcademicInfo.academicStatus;
 
     const academicInfoChanged =
-      previousAcademicInfo.department !== newAcademicInfo.department ||
-      previousAcademicInfo.admissionSession !== newAcademicInfo.admissionSession ||
-      previousAcademicInfo.currentBatch !== newAcademicInfo.currentBatch ||
-      previousAcademicInfo.year !== newAcademicInfo.year ||
-      previousAcademicInfo.semester !== newAcademicInfo.semester;
+      departmentChanged ||
+      batchChanged ||
+      yearChanged ||
+      semesterChanged ||
+      statusChanged;
+
+    // =====================================
+    // ENROLLMENT MANAGEMENT
+    // =====================================
 
     let enrollmentResult = null;
     let enrollmentWarning = null;
+
+    const academicPositionChanged =
+      departmentChanged ||
+      batchChanged ||
+      yearChanged ||
+      semesterChanged;
+
+    // If academic position changed, deactivate
+    // previous active enrollments first.
+    //
+    // autoEnrollStudent will reactivate matching
+    // student-course records and create missing ones.
+    //
+    // Historical enrollment documents are preserved.
+
+    if (
+      academicPositionChanged ||
+      (!shouldBeActive && wasActive)
+    ) {
+      await deactivateStudentEnrollments(student._id);
+    }
 
     // =====================================
     // AUTOMATIC ENROLLMENT
     // =====================================
 
     if (
-      academicInfoChanged &&
-      student.isActive === true
+      shouldBeActive &&
+      (
+        academicPositionChanged ||
+        (!wasActive && shouldBeActive)
+      )
     ) {
       try {
-        enrollmentResult = await autoEnrollStudent(student._id);
+        enrollmentResult =
+          await autoEnrollStudent(student._id);
       } catch (enrollmentError) {
         console.error(
           "Updated Student Enrollment Error:",
@@ -1040,27 +1402,62 @@ export const updateStudent = async (req, res) => {
     }
 
     // =====================================
+    // DETERMINE HISTORY ACTION
+    // =====================================
+
+    let historyAction = "ACADEMIC_UPDATE";
+
+    if (
+      previousAcademicInfo.academicStatus !== "Repeating" &&
+      newAcademicInfo.academicStatus === "Repeating"
+    ) {
+      historyAction = "REPEAT";
+    } else if (
+      previousAcademicInfo.academicStatus !== "Rejoining" &&
+      newAcademicInfo.academicStatus === "Rejoining"
+    ) {
+      historyAction = "REJOIN";
+    } else if (
+      newAcademicInfo.academicStatus === "DroppedOut" &&
+      previousAcademicInfo.academicStatus !== "DroppedOut"
+    ) {
+      historyAction = "DROPOUT";
+    } else if (
+      !ENROLLABLE_STATUSES.includes(
+        previousAcademicInfo.academicStatus
+      ) &&
+      ENROLLABLE_STATUSES.includes(
+        newAcademicInfo.academicStatus
+      )
+    ) {
+      historyAction = "RESTORE";
+    } else if (departmentChanged) {
+      historyAction = "DEPARTMENT_CHANGE";
+    } else if (batchChanged) {
+      historyAction = "BATCH_CHANGE";
+    }
+
+    // =====================================
     // SAVE ACADEMIC HISTORY
     // =====================================
 
+    let historyWarning = null;
+
     if (academicInfoChanged) {
-      let action = "ACADEMIC_UPDATE";
-
-      if (
-        previousAcademicInfo.currentBatch !==
-        newAcademicInfo.currentBatch
-      ) {
-        action = "BATCH_CHANGE";
-      }
-
       try {
         await createAcademicHistory({
           student: student._id,
-          action,
+
+          action: historyAction,
+
           previousAcademicInfo,
+
           newAcademicInfo,
-          reason: normalizeText(req.body.reason) ||
+
+          reason:
+            normalizeText(reason) ||
             "Academic information updated by administrator",
+
           changedBy: req.user?._id
         });
       } catch (historyError) {
@@ -1068,42 +1465,61 @@ export const updateStudent = async (req, res) => {
           "Student Academic History Error:",
           historyError
         );
+
+        historyWarning =
+          "Student updated, but academic history could not be saved.";
       }
     }
+
+    // =====================================
+    // SUCCESS RESPONSE
+    // =====================================
 
     return res.status(200).json({
       success: true,
 
-      message: enrollmentWarning
-        ? enrollmentWarning
-        : "Student updated successfully",
+      message:
+        enrollmentWarning ||
+        historyWarning ||
+        "Student updated successfully",
 
       student,
 
       enrollment: enrollmentResult
         ? {
-            academicYear: enrollmentResult.academicYear,
-            semester: enrollmentResult.courseSemester,
-            matchedCourses: enrollmentResult.matchedCourses,
-            enrolledCount: enrollmentResult.enrolledCount
+            academicYear:
+              enrollmentResult.academicYear,
+
+            semester:
+              enrollmentResult.courseSemester,
+
+            matchedCourses:
+              enrollmentResult.matchedCourses,
+
+            enrolledCount:
+              enrollmentResult.enrolledCount
           }
         : null,
 
-      enrollmentWarning
+      enrollmentWarning,
+      historyWarning
     });
 
   } catch (error) {
     console.error("Update Student Error:", error);
 
-    const duplicateResponse = handleDuplicateError(error, res);
+    const duplicateResponse =
+      handleDuplicateError(error, res);
 
-    if (duplicateResponse) return duplicateResponse;
+    if (duplicateResponse) {
+      return duplicateResponse;
+    }
 
-    if (error.name === "ValidationError") {
-      return res.status(400).json({
-        success: false,
-        message: error.message
-      });
+    const validationResponse =
+      handleValidationError(error, res);
+
+    if (validationResponse) {
+      return validationResponse;
     }
 
     return res.status(500).json({
@@ -1112,7 +1528,6 @@ export const updateStudent = async (req, res) => {
     });
   }
 };
-
 
 // ========================================
 // 5. DELETE / DEACTIVATE STUDENT
@@ -1138,61 +1553,71 @@ export const deleteStudent = async (req, res) => {
       });
     }
 
-    // Preserve all historical records.
+    const previousAcademicInfo =
+      getStudentAcademicInfo(student);
+
+    // This endpoint represents permanent academic
+    // dropout, not ordinary temporary inactivity.
 
     student.isActive = false;
-    student.academicStatus = "Inactive";
+
+    student.academicStatus = "DroppedOut";
 
     await student.save();
 
-    // Deactivate linked user.
+    // Deactivate linked user account.
 
-    await User.findByIdAndUpdate(
+    await updateLinkedUserStatus(
       student.user,
       {
-        $set: {
-          isActive: false
-        }
+        isActive: false
       }
     );
 
-    // Deactivate current enrollments only.
-    // Historical Enrollment documents remain.
+    // Deactivate current enrollments.
+    // Do not delete historical records.
 
-    await Enrollment.updateMany(
-      {
-        student: student._id,
-        isActive: true
-      },
-      {
-        $set: {
-          isActive: false
-        }
-      }
-    );
+    await deactivateStudentEnrollments(student._id);
+
+    const newAcademicInfo =
+      getStudentAcademicInfo(student);
+
+    let historyWarning = null;
 
     try {
       await createAcademicHistory({
         student: student._id,
+
         action: "DROPOUT",
-        previousAcademicInfo: {
-          ...getStudentAcademicInfo(student),
-          academicStatus: "Active"
-        },
-        newAcademicInfo: getStudentAcademicInfo(student),
-        reason: "Student account deactivated by administrator",
+
+        previousAcademicInfo,
+
+        newAcademicInfo,
+
+        reason:
+          normalizeText(req.body?.reason) ||
+          "Student marked as permanently dropped out by administrator",
+
         changedBy: req.user?._id
       });
     } catch (historyError) {
       console.error(
-        "Deactivation History Error:",
+        "Dropout History Error:",
         historyError
       );
+
+      historyWarning =
+        "Student was deactivated, but dropout history could not be saved.";
     }
 
     return res.status(200).json({
       success: true,
-      message: "Student account deactivated successfully. Historical records preserved."
+
+      message:
+        historyWarning ||
+        "Student marked as dropped out. Historical records preserved.",
+
+      historyWarning
     });
 
   } catch (error) {
@@ -1204,7 +1629,6 @@ export const deleteStudent = async (req, res) => {
     });
   }
 };
-
 
 // ========================================
 // 6. GET LOGGED-IN STUDENT PROFILE
@@ -1255,7 +1679,10 @@ export const getMyStudentProfile = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Get My Student Profile Error:", error);
+    console.error(
+      "Get My Student Profile Error:",
+      error
+    );
 
     return res.status(500).json({
       success: false,

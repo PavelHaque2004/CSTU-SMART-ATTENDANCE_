@@ -8,7 +8,6 @@ import mongoose from "mongoose";
 
 const classSessionSchema = new mongoose.Schema(
   {
-
     // =====================================
     // 1. COURSE
     // =====================================
@@ -100,8 +99,6 @@ const classSessionSchema = new mongoose.Schema(
     // =====================================
     // 8. QR VERSION CONTROL
     // =====================================
-    // Version increases when a new QR token
-    // is generated or an existing QR is invalidated.
 
     qrVersion: {
       type: Number,
@@ -214,7 +211,6 @@ classSessionSchema.pre("validate", function () {
   const hasQrToken = Boolean(this.qrToken);
   const hasQrExpiry = Boolean(this.qrExpiresAt);
 
-  // Token and expiry must exist together.
   if (hasQrToken !== hasQrExpiry) {
     this.invalidate(
       "qrToken",
@@ -222,14 +218,16 @@ classSessionSchema.pre("validate", function () {
     );
   }
 
-  // Active sessions must have valid QR information.
   if (
-    this.status === "Active" &&
-    (!hasQrToken || !hasQrExpiry)
+    this.qrExpiresAt &&
+    (
+      !(this.qrExpiresAt instanceof Date) ||
+      Number.isNaN(this.qrExpiresAt.getTime())
+    )
   ) {
     this.invalidate(
-      "qrToken",
-      "An active session requires a QR token and expiry."
+      "qrExpiresAt",
+      "Invalid QR expiry date."
     );
   }
 
@@ -244,6 +242,21 @@ classSessionSchema.pre("validate", function () {
     this.invalidate(
       "qrVersion",
       "QR version must be a non-negative integer."
+    );
+  }
+
+  // =====================================
+  // 6. COMPLETED SESSION VALIDATION
+  // =====================================
+
+  if (
+    this.status === "Completed" &&
+    this.endTime &&
+    this.endTime <= this.startTime
+  ) {
+    this.invalidate(
+      "endTime",
+      "Completed session must have a valid end time."
     );
   }
 });

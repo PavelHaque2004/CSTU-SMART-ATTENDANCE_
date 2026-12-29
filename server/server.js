@@ -65,30 +65,27 @@ if (process.env.TRUST_PROXY === "1") {
 // CORS CONFIGURATION
 // =====================================
 
+const normalizeOrigin = (origin) =>
+  String(origin || "").trim().replace(/\/+$/, "");
+
 const allowedOrigins = new Set([
   "http://localhost:5173",
 
-  // Current Vercel deployment
   "https://cstu-smart-attendance-6obbis2rq-haque2.vercel.app",
 
-  // Additional URLs from Render environment variable
   ...(process.env.CLIENT_URL || "")
     .split(",")
-    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .map(normalizeOrigin)
     .filter(Boolean)
 ]);
 
 const corsOptions = {
   origin: (origin, callback) => {
-
-    // Allow server-to-server requests
     if (!origin) {
       return callback(null, true);
     }
 
-    const normalizedOrigin = origin
-      .trim()
-      .replace(/\/+$/, "");
+    const normalizedOrigin = normalizeOrigin(origin);
 
     if (allowedOrigins.has(normalizedOrigin)) {
       return callback(null, true);
@@ -121,7 +118,7 @@ const corsOptions = {
 };
 
 // =====================================
-// CORS MUST RUN BEFORE API ROUTES
+// CORS
 // =====================================
 
 app.use(cors(corsOptions));
@@ -206,18 +203,15 @@ app.get("/", (req, res) => {
 // =====================================
 
 app.get("/api/health", (req, res) => {
-
   const databaseConnected =
     mongoose.connection.readyState === 1;
 
   return res.status(databaseConnected ? 200 : 503).json({
     success: databaseConnected,
     server: "Running",
-
     database: databaseConnected
       ? "Connected"
       : "Disconnected",
-
     timestamp: new Date().toISOString()
   });
 });
@@ -278,17 +272,16 @@ app.use(errorHandler);
 // =====================================
 
 const startServer = async () => {
+  let server;
 
   try {
-
     await connectDB();
 
     const PORT = Number(process.env.PORT) || 5000;
 
-    const server = app.listen(PORT);
+    server = app.listen(PORT);
 
     server.on("error", (error) => {
-
       console.error("HTTP Server Error:", error.message);
 
       if (error.code === "EADDRINUSE") {
@@ -299,19 +292,12 @@ const startServer = async () => {
     });
 
     server.on("listening", () => {
-
       console.log("");
       console.log("==================================");
       console.log(" CSTU SMART ATTENDANCE SYSTEM");
       console.log("==================================");
 
       console.log(`Server: http://localhost:${PORT}`);
-
-      console.log("Allowed CORS Origins:");
-
-      allowedOrigins.forEach((origin) => {
-        console.log(` - ${origin}`);
-      });
 
       console.log("MongoDB: Connected");
 
@@ -341,7 +327,7 @@ const startServer = async () => {
       console.log("HPP Protection: Enabled");
       console.log("CORS Protection: Enabled");
 
-      console.log("API Rate Limiting: Disabled");
+      console.log("API Rate Limiting: Not Configured");
 
       console.log("==================================");
       console.log("");
@@ -354,7 +340,6 @@ const startServer = async () => {
     let isShuttingDown = false;
 
     const shutdown = (signal) => {
-
       if (isShuttingDown) {
         return;
       }
@@ -364,24 +349,21 @@ const startServer = async () => {
       console.log(`\n${signal} received. Shutting down...`);
 
       const forceShutdownTimer = setTimeout(() => {
-
         console.error("Graceful shutdown timed out.");
-
         process.exit(1);
-
       }, 15000);
 
       forceShutdownTimer.unref();
 
       server.close(async (serverError) => {
-
         try {
-
           if (serverError) {
             throw serverError;
           }
 
-          await mongoose.connection.close();
+          if (mongoose.connection.readyState !== 0) {
+            await mongoose.connection.close();
+          }
 
           clearTimeout(forceShutdownTimer);
 
@@ -391,9 +373,7 @@ const startServer = async () => {
           process.exit(0);
 
         } catch (error) {
-
           console.error("Shutdown Error:", error.message);
-
           process.exit(1);
         }
       });
@@ -404,8 +384,15 @@ const startServer = async () => {
     process.once("SIGTERM", () => shutdown("SIGTERM"));
 
   } catch (error) {
-
     console.error("Server Startup Failed:", error);
+
+    if (server) {
+      server.close();
+    }
+
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.connection.close().catch(() => {});
+    }
 
     process.exit(1);
   }

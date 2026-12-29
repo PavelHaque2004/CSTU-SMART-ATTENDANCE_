@@ -1,3 +1,4 @@
+
 import jwt from "jsonwebtoken";
 import QRCode from "qrcode";
 import mongoose from "mongoose";
@@ -17,7 +18,9 @@ const getJWTSecret = () => {
   const secret = process.env.JWT_SECRET;
 
   if (!secret || secret.length < 32) {
-    throw new Error("JWT_SECRET must be configured with at least 32 characters.");
+    throw new Error(
+      "JWT_SECRET must be configured with at least 32 characters."
+    );
   }
 
   return secret;
@@ -32,18 +35,16 @@ const isValidId = (id) => {
 };
 
 const getPagination = (query, defaultLimit = 100) => {
-  const page = Math.max(
-    1,
-    parseInt(query.page, 10) || 1
-  );
+  const parsedPage = Number.parseInt(query.page, 10);
+  const parsedLimit = Number.parseInt(query.limit, 10);
 
-  const limit = Math.min(
-    1000,
-    Math.max(
-      1,
-      parseInt(query.limit, 10) || defaultLimit
-    )
-  );
+  const page = Number.isFinite(parsedPage)
+    ? Math.max(1, parsedPage)
+    : 1;
+
+  const limit = Number.isFinite(parsedLimit)
+    ? Math.min(1000, Math.max(1, parsedLimit))
+    : defaultLimit;
 
   return {
     page,
@@ -66,8 +67,18 @@ const getStudentProfile = async (userId) => {
     user: userId,
     isActive: true
   })
-    .select("_id user studentId fullName")
+    .select(
+      "_id user studentId fullName department currentBatch batch year semester academicSemester academicStatus isActive"
+    )
     .lean();
+};
+
+const getSemesterNumber = (semester) => {
+  const match = String(semester || "").match(
+    /^([1-8])(?:st|nd|rd|th) Semester$/
+  );
+
+  return match ? Number(match[1]) : null;
 };
 
 const handleServerError = (res, error, message) => {
@@ -79,6 +90,112 @@ const handleServerError = (res, error, message) => {
   });
 };
 
+// ========================================
+// STUDENT COURSE ELIGIBILITY
+// ========================================
+
+const validateStudentCourseEligibility = (
+  student,
+  course
+) => {
+  const allowedStatuses = [
+    "Active",
+    "Repeating",
+    "Rejoining"
+  ];
+
+  if (!student || !course) {
+    return {
+      valid: false,
+      message: "Student or course information is missing."
+    };
+  }
+
+  if (!student.isActive) {
+    return {
+      valid: false,
+      message: "Your student profile is inactive."
+    };
+  }
+
+  if (!allowedStatuses.includes(student.academicStatus || "Active")) {
+    return {
+      valid: false,
+      message: "Your academic status does not allow attendance."
+    };
+  }
+
+  const department = String(
+    student.department || ""
+  ).trim().toUpperCase();
+
+  const currentBatch = String(
+    student.currentBatch || student.batch || ""
+  ).trim();
+
+  const semesterNumber = getSemesterNumber(
+    student.semester
+  );
+
+  if (!department || !currentBatch || !semesterNumber) {
+    return {
+      valid: false,
+      message: "Your current academic information is incomplete."
+    };
+  }
+
+  const academicYear = Math.ceil(
+    semesterNumber / 2
+  );
+
+  const courseSemester =
+    semesterNumber % 2 === 0
+      ? "2nd Semester"
+      : "1st Semester";
+
+  if (Number(student.year) !== academicYear) {
+    return {
+      valid: false,
+      message: "Your academic year does not match your semester."
+    };
+  }
+
+  if (
+    String(course.batch || "").trim() !== currentBatch ||
+    Number(course.year) !== academicYear ||
+    course.semester !== courseSemester
+  ) {
+    return {
+      valid: false,
+      message:
+        "This course does not belong to your current academic batch or semester."
+    };
+  }
+
+  const targetDepartments = Array.isArray(
+    course.targetDepartments
+  )
+    ? course.targetDepartments.map((item) =>
+        String(item).trim().toUpperCase()
+      )
+    : [
+        String(course.department || "")
+          .trim()
+          .toUpperCase()
+      ];
+
+  if (!targetDepartments.includes(department)) {
+    return {
+      valid: false,
+      message: "This course is not assigned to your department."
+    };
+  }
+
+  return {
+    valid: true,
+    message: "Student is eligible for this course."
+  };
+};
 
 // ========================================
 // 1. START CLASS SESSION
@@ -101,7 +218,8 @@ export const startClass = async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Topic must be a string with a maximum of 200 characters."
+        message:
+          "Topic must be a string with a maximum of 200 characters."
       });
     }
 
@@ -111,7 +229,8 @@ export const startClass = async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Room must be a string with a maximum of 100 characters."
+        message:
+          "Room must be a string with a maximum of 100 characters."
       });
     }
 
@@ -156,7 +275,8 @@ export const startClass = async (req, res) => {
 
     const now = new Date();
 
-    const sessionTopic = topic?.trim() || course.courseName;
+    const sessionTopic =
+      topic?.trim() || course.courseName;
 
     const session = await ClassSession.create({
       course: course._id,
@@ -167,7 +287,9 @@ export const startClass = async (req, res) => {
       date: now,
       startTime: now,
       status: "Active",
-      qrVersion: 0
+      qrVersion: 0,
+      qrToken: null,
+      qrExpiresAt: null
     });
 
     return res.status(201).json({
@@ -185,10 +307,8 @@ export const startClass = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 2. GENERATE DYNAMIC QR
-// ATOMIC VERSION INCREMENT
 // ========================================
 
 export const generateQR = async (req, res) => {
@@ -213,8 +333,8 @@ export const generateQR = async (req, res) => {
       });
     }
 
-    // Atomically increment QR version.
-    // Concurrent requests cannot generate the same version.
+    // Increment QR version atomically.
+    // Previous QR tokens become invalid immediately.
     const session = await ClassSession.findOneAndUpdate(
       {
         _id: sessionId,
@@ -224,6 +344,10 @@ export const generateQR = async (req, res) => {
       {
         $inc: {
           qrVersion: 1
+        },
+        $set: {
+          qrToken: null,
+          qrExpiresAt: null
         }
       },
       {
@@ -240,6 +364,10 @@ export const generateQR = async (req, res) => {
         message: "Active session not found."
       });
     }
+
+    const expiresAt = new Date(
+      Date.now() + 15000
+    );
 
     const token = jwt.sign(
       {
@@ -264,7 +392,30 @@ export const generateQR = async (req, res) => {
       }
     );
 
-    const expiresAt = new Date(Date.now() + 15000);
+    // Save the latest QR token and expiry.
+    // Update only if this QR version is still current.
+    const updateResult = await ClassSession.updateOne(
+      {
+        _id: session._id,
+        teacher: teacher._id,
+        status: "Active",
+        qrVersion: session.qrVersion
+      },
+      {
+        $set: {
+          qrToken: token,
+          qrExpiresAt: expiresAt
+        }
+      }
+    );
+
+    if (updateResult.modifiedCount !== 1) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "QR was replaced or the class ended. Please generate a new QR."
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -283,7 +434,6 @@ export const generateQR = async (req, res) => {
     );
   }
 };
-
 
 // ========================================
 // 3. STUDENT SCAN QR
@@ -351,12 +501,19 @@ export const scanQR = async (req, res) => {
       });
     }
 
-    // Find active session and verify QR version
+    // =====================================
+    // FIND ACTIVE SESSION AND VALID QR
+    // =====================================
+
     const session = await ClassSession.findOne({
       _id: decoded.sessionId,
       course: decoded.courseId,
       status: "Active",
-      qrVersion: decoded.version
+      qrVersion: decoded.version,
+      qrToken: token,
+      qrExpiresAt: {
+        $gt: new Date()
+      }
     })
       .select("_id course teacher qrVersion status")
       .lean();
@@ -364,11 +521,52 @@ export const scanQR = async (req, res) => {
     if (!session) {
       return res.status(401).json({
         success: false,
-        message: "This QR is expired or has been replaced."
+        message:
+          "This QR is expired, invalid, or has been replaced."
       });
     }
 
-    // Check enrollment
+    // =====================================
+    // FIND ACTIVE COURSE
+    // =====================================
+
+    const course = await Course.findOne({
+      _id: session.course,
+      isActive: true
+    })
+      .select(
+        "_id department targetDepartments batch year semester isActive"
+      )
+      .lean();
+
+    if (!course) {
+      return res.status(403).json({
+        success: false,
+        message: "This course is no longer active."
+      });
+    }
+
+    // =====================================
+    // VALIDATE CURRENT ACADEMIC ELIGIBILITY
+    // =====================================
+
+    const eligibility =
+      validateStudentCourseEligibility(
+        student,
+        course
+      );
+
+    if (!eligibility.valid) {
+      return res.status(403).json({
+        success: false,
+        message: eligibility.message
+      });
+    }
+
+    // =====================================
+    // CHECK ACTIVE ENROLLMENT
+    // =====================================
+
     const enrollment = await Enrollment.findOne({
       student: student._id,
       course: session.course,
@@ -383,11 +581,15 @@ export const scanQR = async (req, res) => {
     if (!enrollment) {
       return res.status(403).json({
         success: false,
-        message: "You are not enrolled in this course."
+        message:
+          "You are not actively enrolled in this course."
       });
     }
 
-    // Check whether attendance already exists
+    // =====================================
+    // CHECK EXISTING ATTENDANCE
+    // =====================================
+
     const existingAttendance = await Attendance.findOne({
       student: student._id,
       classSession: session._id
@@ -402,12 +604,20 @@ export const scanQR = async (req, res) => {
       });
     }
 
-    // Recheck session immediately before inserting attendance.
-    // This reduces the chance of accepting a QR after class ends.
+    // =====================================
+    // RECHECK SESSION, TOKEN AND EXPIRY
+    // =====================================
+
     const currentSession = await ClassSession.findOne({
       _id: session._id,
+      course: session.course,
+      teacher: session.teacher,
       status: "Active",
-      qrVersion: decoded.version
+      qrVersion: decoded.version,
+      qrToken: token,
+      qrExpiresAt: {
+        $gt: new Date()
+      }
     })
       .select("_id")
       .lean();
@@ -415,9 +625,14 @@ export const scanQR = async (req, res) => {
     if (!currentSession) {
       return res.status(401).json({
         success: false,
-        message: "QR is no longer active. Scan the latest QR."
+        message:
+          "QR is no longer active. Scan the latest QR."
       });
     }
+
+    // =====================================
+    // CREATE ATTENDANCE
+    // =====================================
 
     const attendance = await Attendance.create({
       student: student._id,
@@ -436,7 +651,6 @@ export const scanQR = async (req, res) => {
     });
 
   } catch (error) {
-    // Unique index prevents duplicate attendance
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
@@ -451,7 +665,6 @@ export const scanQR = async (req, res) => {
     );
   }
 };
-
 
 // ========================================
 // 4. END CLASS
@@ -477,7 +690,6 @@ export const endClass = async (req, res) => {
       });
     }
 
-    // Atomic session completion
     const session = await ClassSession.findOneAndUpdate(
       {
         _id: sessionId,
@@ -523,10 +735,8 @@ export const endClass = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 5. LIVE SESSION ATTENDANCE
-// PAGINATION
 // ========================================
 
 export const getSessionAttendance = async (req, res) => {
@@ -577,10 +787,13 @@ export const getSessionAttendance = async (req, res) => {
 
     const [attendance, total] = await Promise.all([
       Attendance.find(filter)
-        .select("student status attendanceMethod markedAt")
+        .select(
+          "student status attendanceMethod markedAt"
+        )
         .populate({
           path: "student",
-          select: "studentId fullName email department batch semester"
+          select:
+            "studentId fullName email department currentBatch batch semester"
         })
         .sort({
           markedAt: -1,
@@ -595,18 +808,12 @@ export const getSessionAttendance = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-
       total,
-
       page,
       limit,
-
       totalPages: Math.ceil(total / limit),
-
       hasNextPage: page * limit < total,
-
       hasPrevPage: page > 1,
-
       session,
       attendance
     });
@@ -620,10 +827,8 @@ export const getSessionAttendance = async (req, res) => {
   }
 };
 
-
 // ========================================
 // 6. STUDENT ATTENDANCE HISTORY
-// PAGINATION
 // ========================================
 
 export const getMyAttendance = async (req, res) => {
@@ -633,7 +838,8 @@ export const getMyAttendance = async (req, res) => {
     if (!student) {
       return res.status(404).json({
         success: false,
-        message: "Student profile not found. Contact administrator."
+        message:
+          "Student profile not found. Contact administrator."
       });
     }
 
@@ -653,7 +859,8 @@ export const getMyAttendance = async (req, res) => {
         )
         .populate({
           path: "course",
-          select: "courseCode courseName credit semester department"
+          select:
+            "courseCode courseName credit semester department batch"
         })
         .populate({
           path: "teacher",
@@ -661,7 +868,8 @@ export const getMyAttendance = async (req, res) => {
         })
         .populate({
           path: "classSession",
-          select: "topic sessionTitle startTime endTime date room status"
+          select:
+            "topic sessionTitle startTime endTime date room status"
         })
         .sort({
           markedAt: -1,
@@ -677,18 +885,12 @@ export const getMyAttendance = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Student attendance fetched successfully.",
-
       total,
-
       page,
       limit,
-
       totalPages: Math.ceil(total / limit),
-
       hasNextPage: page * limit < total,
-
       hasPrevPage: page > 1,
-
       attendance
     });
 
@@ -700,7 +902,6 @@ export const getMyAttendance = async (req, res) => {
     );
   }
 };
-
 
 // ========================================
 // 7. TEACHER MY COURSES
