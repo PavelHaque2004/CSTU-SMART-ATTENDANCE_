@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 
 import express from "express";
@@ -56,16 +55,76 @@ import {
 
 const app = express();
 
-// =====================================
-// BASIC SECURITY
-// =====================================
-
 app.disable("x-powered-by");
 
-// Trust proxy only when deployed behind a trusted proxy.
 if (process.env.TRUST_PROXY === "1") {
   app.set("trust proxy", 1);
 }
+
+// =====================================
+// CORS CONFIGURATION
+// =====================================
+
+const allowedOrigins = new Set([
+  "http://localhost:5173",
+
+  // Current Vercel deployment
+  "https://cstu-smart-attendance-6obbis2rq-haque2.vercel.app",
+
+  // Additional URLs from Render environment variable
+  ...(process.env.CLIENT_URL || "")
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean)
+]);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+
+    // Allow server-to-server requests
+    if (!origin) {
+      return callback(null, true);
+    }
+
+    const normalizedOrigin = origin
+      .trim()
+      .replace(/\/+$/, "");
+
+    if (allowedOrigins.has(normalizedOrigin)) {
+      return callback(null, true);
+    }
+
+    console.warn("CORS blocked origin:", normalizedOrigin);
+
+    return callback(null, false);
+  },
+
+  credentials: true,
+
+  methods: [
+    "GET",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "OPTIONS"
+  ],
+
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization"
+  ],
+
+  optionsSuccessStatus: 204,
+
+  maxAge: 86400
+};
+
+// =====================================
+// CORS MUST RUN BEFORE API ROUTES
+// =====================================
+
+app.use(cors(corsOptions));
 
 // =====================================
 // HELMET SECURITY
@@ -76,62 +135,6 @@ app.use(
     crossOriginResourcePolicy: {
       policy: "cross-origin"
     }
-  })
-);
-
-// =====================================
-// CORS CONFIGURATION
-// =====================================
-
-const allowedOrigins = (
-  process.env.CLIENT_URL || "http://localhost:5173"
-)
-  .split(",")
-  .map((origin) => origin.trim().replace(/\/+$/, ""))
-  .filter(Boolean);
-
-app.use(
-  cors({
-    origin: (origin, callback) => {
-
-      // Allow requests without an Origin header,
-      // such as server-to-server or command-line requests.
-      if (!origin) {
-        return callback(null, true);
-      }
-
-      const normalizedOrigin = origin
-        .trim()
-        .replace(/\/+$/, "");
-
-      if (allowedOrigins.includes(normalizedOrigin)) {
-        return callback(null, true);
-      }
-
-      const error = new Error("Origin not allowed by CORS");
-
-      error.statusCode = 403;
-
-      return callback(error);
-    },
-
-    credentials: true,
-
-    methods: [
-      "GET",
-      "POST",
-      "PUT",
-      "PATCH",
-      "DELETE",
-      "OPTIONS"
-    ],
-
-    allowedHeaders: [
-      "Content-Type",
-      "Authorization"
-    ],
-
-    maxAge: 86400
   })
 );
 
@@ -157,10 +160,6 @@ app.use(
 // =====================================
 // EXPRESS 5 QUERY COMPATIBILITY
 // =====================================
-
-// Express 5 req.query is getter-based.
-// Create a writable copy so routes can safely
-// modify req.query when needed.
 
 app.use((req, res, next) => {
   try {
@@ -213,7 +212,6 @@ app.get("/api/health", (req, res) => {
 
   return res.status(databaseConnected ? 200 : 503).json({
     success: databaseConnected,
-
     server: "Running",
 
     database: databaseConnected
@@ -226,7 +224,6 @@ app.get("/api/health", (req, res) => {
 
 // =====================================
 // API ROUTES
-// RATE LIMITING DISABLED AS REQUESTED
 // =====================================
 
 app.use("/api/auth", authRoutes);
@@ -284,50 +281,37 @@ const startServer = async () => {
 
   try {
 
-    // Connect MongoDB before starting HTTP server.
     await connectDB();
 
     const PORT = Number(process.env.PORT) || 5000;
 
     const server = app.listen(PORT);
 
-    // =================================
-    // SERVER ERROR HANDLING
-    // =================================
-
     server.on("error", (error) => {
 
-      console.error(
-        "HTTP Server Error:",
-        error.message
-      );
+      console.error("HTTP Server Error:", error.message);
 
       if (error.code === "EADDRINUSE") {
-        console.error(
-          `Port ${PORT} is already in use.`
-        );
+        console.error(`Port ${PORT} is already in use.`);
       }
 
       process.exit(1);
     });
 
-    // =================================
-    // SERVER LISTENING
-    // =================================
-
     server.on("listening", () => {
 
       console.log("");
-
       console.log("==================================");
       console.log(" CSTU SMART ATTENDANCE SYSTEM");
       console.log("==================================");
 
       console.log(`Server: http://localhost:${PORT}`);
 
-      console.log(
-        `Client: ${allowedOrigins.join(", ")}`
-      );
+      console.log("Allowed CORS Origins:");
+
+      allowedOrigins.forEach((origin) => {
+        console.log(` - ${origin}`);
+      });
 
       console.log("MongoDB: Connected");
 
@@ -358,8 +342,6 @@ const startServer = async () => {
       console.log("CORS Protection: Enabled");
 
       console.log("API Rate Limiting: Disabled");
-      console.log("Login Rate Limiting: Disabled");
-      console.log("Registration Rate Limiting: Disabled");
 
       console.log("==================================");
       console.log("");
@@ -379,15 +361,11 @@ const startServer = async () => {
 
       isShuttingDown = true;
 
-      console.log(
-        `\n${signal} received. Shutting down...`
-      );
+      console.log(`\n${signal} received. Shutting down...`);
 
       const forceShutdownTimer = setTimeout(() => {
 
-        console.error(
-          "Graceful shutdown timed out."
-        );
+        console.error("Graceful shutdown timed out.");
 
         process.exit(1);
 
@@ -405,24 +383,16 @@ const startServer = async () => {
 
           await mongoose.connection.close();
 
-          console.log(
-            "MongoDB connection closed."
-          );
-
           clearTimeout(forceShutdownTimer);
 
-          console.log(
-            "Server shutdown completed."
-          );
+          console.log("MongoDB connection closed.");
+          console.log("Server shutdown completed.");
 
           process.exit(0);
 
         } catch (error) {
 
-          console.error(
-            "Shutdown Error:",
-            error.message
-          );
+          console.error("Shutdown Error:", error.message);
 
           process.exit(1);
         }
@@ -435,10 +405,7 @@ const startServer = async () => {
 
   } catch (error) {
 
-    console.error(
-      "Server Startup Failed:",
-      error.message
-    );
+    console.error("Server Startup Failed:", error);
 
     process.exit(1);
   }
